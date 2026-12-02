@@ -1,7 +1,7 @@
 // What the header of an open round says and offers (lib/flow.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pendingCounts, approveBlock, flowOf, needsDecision, ignoredForNow, HINT_FILTERS } from '../lib/flow.mjs';
+import { pendingCounts, approveBlock, flowOf, needsDecision, ignoredForNow, HINT_FILTERS, closeQuestion } from '../lib/flow.mjs';
 
 const mine = (extra = {}) => ({ author: 'user', status: 'open', decision: null, thread: [], ...extra });
 const theirs = (extra = {}) => ({ author: 'ai', status: 'open', decision: null, thread: [], ...extra });
@@ -89,4 +89,18 @@ test('nothing pending: approval is next', () => {
 test('a review with no comments list is one with nothing pending', () => {
   assert.equal(flowOf({ rounds: [{ n: 1, status: 'open' }] }).primary, 'approve');
   assert.equal(approveBlock({ rounds: [{ n: 1, status: 'open' }] }), '');
+});
+
+// ---- "Close ReWriter": what the author is asked before the UI shuts ----
+
+const CLOSE = 'Close ReWriter? Nothing is sent to Claude. Your comments and decisions are kept, and the review can be opened again later.';
+
+test('closeQuestion says what stays unsent and what Claude still does', () => {
+  assert.equal(closeQuestion(open()), CLOSE);
+  assert.equal(closeQuestion(open(theirs())), CLOSE, 'a reviewer comment nobody decided on is not waiting for Claude');
+  assert.equal(closeQuestion(open(mine(), mine())), `${CLOSE} 2 item(s) waiting for Claude stay unsent.`);
+  for (const status of ['submitted', 'preparing']) {
+    assert.equal(closeQuestion({ rounds: [{ n: 2, status: 'open' }, { n: 3, status }], comments: [mine()] }),
+      `${CLOSE} Claude is still working on round 3 and finishes it. ReWriter stays shut until you ask Claude to open it.`);
+  }
 });

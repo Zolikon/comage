@@ -97,3 +97,23 @@ test('nothing clears a comment form behind the author\'s back', () => {
   }
   assert.doesNotMatch(app, /onclick: closeForm \}, 'Cancel'\)/); // Cancel asks when there are unsent words
 });
+
+// "Close ReWriter": the off switch. Not one of the ways a round ends, and never a way to lose typed words.
+test('the header can close ReWriter, with a question in the page and without losing typed text', () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(html, /<button id="close-btn" class="ghost" title="Stop ReWriter and close this tab\. Nothing is sent to Claude\.">Close ReWriter<\/button>/);
+  assert.ok(html.indexOf('id="close-btn"') < html.indexOf('id="review-btn"'), 'apart from the three that end a round');
+  assert.match(html, /<b>Close ReWriter<\/b>/); // the help says what it does
+  assert.match(app, /closeQuestion\(/);
+  assert.match(app, /'\/api\/close'/);
+  assert.match(app, /ok: 'Close ReWriter', cancel: 'Keep reviewing'/);
+  const body = app.slice(app.indexOf('async function closeRewriter(')).split('\n}\n')[0];
+  assert.match(body, /holdForm\(\)/, 'closeRewriter asks holdForm first');
+  // The link a Claude Code session shows: the page asks at once, and not again after a reload.
+  assert.match(app, /location\.hash !== '#close'/);
+  assert.match(app, /history\.replaceState/);
+  // A tab that holds unsent words neither closes itself nor drops them when ReWriter is closed elsewhere.
+  assert.match(app, /uiClosedAt[^\n]*!formDirty\(\)[^\n]*closeTab\(\)/);
+  assert.match(app, /!\(uiClosed\(\) && formDirty\(\)\)/);
+});

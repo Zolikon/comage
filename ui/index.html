@@ -19,6 +19,7 @@
   </div>
   <div class="head-right">
     <button id="help-btn" class="ghost" title="Keyboard shortcuts (?)">?</button>
+    <button id="close-btn" class="ghost" title="Stop ReWriter and close this tab. Nothing is sent to Claude.">Close ReWriter</button>
     <button id="review-btn" title="Have reviewers read the document. Nothing is fixed; your pending items wait.">AI review</button>
     <button id="submit-btn">Send to Claude</button>
     <button id="approve-btn">Approve document</button>
@@ -74,7 +75,7 @@
       <tr><td><kbd>e</kbd></td><td>Edit your comment (until Claude has answered it)</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Close popover / form (asks first if you typed something); in the large editor, back to the small form with the text kept</td></tr>
     </table>
-    <p class="muted">Every action autosaves. The line under the header says what comes next, and the button for it is highlighted. A round ends in one of three ways:<br><b>Send to Claude</b> hands your comments and decisions to Claude to fix. It is off while there is nothing to send.<br><b>AI review</b> has the reviewers you pick read the document; your pending items wait.<br><b>Approve document</b> accepts the document exactly as you see it now: nothing more is changed, no comment is acted on, and the review closes, and this tab with it. It is off while anything waits for Claude: send that first, or delete it. Reviewer comments you have not decided on are left as they are.<br><b>Approve all</b>, above the comment list, approves every reviewer comment in the list that has no decision yet; filter the list first to approve only some.<br>While Claude or the reviewers are at work, the document and its comments make way for a "working" view; they come back with the next round. Earlier rounds stay available in the round list.</p>
+    <p class="muted">Every action autosaves. The line under the header says what comes next, and the button for it is highlighted. A round ends in one of three ways:<br><b>Send to Claude</b> hands your comments and decisions to Claude to fix. It is off while there is nothing to send.<br><b>AI review</b> has the reviewers you pick read the document; your pending items wait.<br><b>Approve document</b> accepts the document exactly as you see it now: nothing more is changed, no comment is acted on, and the review closes, and this tab with it. It is off while anything waits for Claude: send that first, or delete it. Reviewer comments you have not decided on are left as they are.<br><b>Close ReWriter</b> shuts ReWriter for this document and closes this tab without sending anything: your comments and decisions are kept, and Claude opens the review again when you ask.<br><b>Approve all</b>, above the comment list, approves every reviewer comment in the list that has no decision yet; filter the list first to approve only some.<br>While Claude or the reviewers are at work, the document and its comments make way for a "working" view; they come back with the next round. Earlier rounds stay available in the round list.</p>
   </div>
 </div>
 <div id="submit-dlg" hidden></div>

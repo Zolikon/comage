@@ -37,6 +37,7 @@ describing where they are, and hoping the fix landed in the right place. ReWrite
 - [Using ReWriter](#using-rewriter)
   - [Flow](#flow)
   - [Review rounds](#review-rounds)
+  - [When ReWriter opens by itself](#when-rewriter-opens-by-itself)
   - [Several sessions at once](#several-sessions-at-once)
     - [Footer link](#footer-link)
   - [Reviewers](#reviewers)
@@ -131,6 +132,30 @@ to a `.gitignore`. It holds reviews in progress only: an approved review is remo
 under review the folder is gone. Reviews from versions before 1.4.0, which kept their state beside each
 document, move to the project root the first time they are used.
 
+### When ReWriter opens by itself
+
+Claude opens a document in ReWriter without being asked when it has written one for you to review. Two
+things make that happen:
+
+- The skill's description asks for it. That is Claude's own judgement, and another workflow that writes
+  the document and then says what comes next ("ask them to review the plan") can win over it.
+- A hook says it at the moment it matters. Right after Claude writes a markdown file, the plugin tells it
+  to open the file in ReWriter before asking you to read it in chat, also when another skill says
+  otherwise.
+
+When the hook speaks:
+
+| The file | What Claude is told |
+|---|---|
+| in a `spec(s)`, `plan(s)`, `design(s)`, `rfc(s)`, `adr(s)`, `proposal(s)`, `article(s)` or `draft(s)` folder, or named like `auth-spec.md`, `PLAN.md`, `sessions.design.md`, `rfc-0007.md` | open it in ReWriter |
+| any other new markdown file of some length | open it if it is for your review, otherwise ignore this |
+| `README`, `CHANGELOG`, `CLAUDE.md`, notes and the like; anything under `.claude/`, `.rewriter/`, `.git/`, `.github/`, `node_modules/` | nothing |
+
+It speaks once per document in a session, and not at all for a document that has a review already, in a
+run with nobody at the keyboard (`claude -p`), or when the write failed. A document a subagent wrote is
+reported to the conversation that sent the subagent. The hook only reminds: it opens nothing itself, and
+it sees files written with the Write tool, not ones edited in place or produced by a shell command.
+
 ### Several sessions at once
 
 ReWriter is safe to use from any number of Claude sessions in parallel.
@@ -203,6 +228,7 @@ ask Claude in chat for "the default panel".
 | `agents/reviewer.md` | the subagent every reviewer runs as: review rules, output format, read-only tools |
 | `bin/rewriter` | CLI launcher, on Claude's `PATH` while the plugin is enabled |
 | `rewriter.mjs`, `lib/` | CLI, review model, local server, reviewer registry |
+| `hooks/` | what the plugin adds to Claude Code itself: the footer link (`footer.ts`) and the reminder to open a document in ReWriter (`remind.ts`), loaded through `index.ts` |
 | `ui/` | browser UI |
 | `vendor/` | bundled `marked` (MIT), so no install step |
 | `test/` | `npm test` |
@@ -215,5 +241,6 @@ MIT. Bundled `marked` keeps its own license in `vendor/marked.LICENSE`.
 
 ```bash
 npm test
+claude plugin test .       # the hooks, against the engine
 claude plugin validate .
 ```

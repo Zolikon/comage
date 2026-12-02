@@ -47,6 +47,7 @@ test('state, round gating, decisions, static guards', async () => {
     // static
     assert.equal((await fetch(`${base}/lib/text.mjs`)).status, 200);
     assert.equal((await fetch(`${base}/lib/stage.mjs`)).status, 200);
+    assert.equal((await fetch(`${base}/lib/flow.mjs`)).status, 200);
     assert.equal((await fetch(`${base}/lib/model.mjs`)).status, 404); // only what the page needs
     assert.equal((await fetch(`${base}/ui/..%2f..%2frewriter.mjs`)).status, 403);
     assert.equal((await fetch(`${base}/.rewriter/reviews/index.md/review.json`)).status, 404);
@@ -381,6 +382,22 @@ test('approving in the UI closes the review and stops its server', async () => {
     assert.throws(() => m.load(dir), (e) => e.status === 404);
     assert.equal(existsSync(join(dir, '.rewriter')), false);
     assert.equal(existsSync(join(dir, 'index.md')), true);
+  } finally { await s.close(); }
+});
+
+test('the UI cannot approve while something waits for Claude', async () => {
+  const dir = reviewed();
+  const s = await serve(dir, { port: await freePort() });
+  try {
+    m.publish(dir);
+    const { id } = m.userComment(dir, { anchor: { kind: 'article' }, body: 'change this' });
+    const res = await post(s, '/api/approve', {});
+    assert.equal(res.status, 409);
+    assert.match((await res.json()).error, /1 item\(s\) are waiting for Claude/);
+    assert.equal(m.load(dir).rounds.at(-1).status, 'open');
+    m.deleteComment(dir, id);
+    assert.equal((await post(s, '/api/approve', {})).status, 200);
+    await stopped(s);
   } finally { await s.close(); }
 });
 

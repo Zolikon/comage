@@ -12,10 +12,10 @@ import { docName, listRunning, removeRunning, runningDir, writeRunning } from '.
 const freshRegistry = () => { process.env.REWRITER_RUNNING = mkdtempSync(join(tmpdir(), 'rw-running-')); };
 
 // Answers /api/ping the way a ReWriter server showing `document` does.
-async function fakeServer(document) {
+async function fakeServer(document, extra = {}) {
   const server = createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ rewriter: true, document, pid: process.pid, tabs: 0 }));
+    res.end(JSON.stringify({ rewriter: true, document, pid: process.pid, tabs: 0, ...extra }));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -95,4 +95,18 @@ test('a record left by an earlier server on the same port is not listed beside t
     writeRunning(record(a, '/docs/a.md', { pid: process.ppid, sessions: ['s1'] })); // alive, but not that server
     assert.deepEqual((await listRunning({ session: 's1' })).map((x) => x.url), [a.url]);
   } finally { a.close(); }
+});
+
+// A server from before 1.10 says nothing about its round: the entry then has no such key.
+test('an entry carries the round its server reports, and no round key when it reports none', async () => {
+  freshRegistry();
+  const old = await fakeServer('/docs/a.md');
+  const now = await fakeServer('/docs/b.md', { round: 3 });
+  try {
+    writeRunning(record(old, '/docs/a.md', { startedAt: '2026-11-24T09:00:00.000Z' }));
+    writeRunning(record(now, '/docs/b.md'));
+    const [a, b] = await listRunning();
+    assert.equal('round' in a, false);
+    assert.equal(b.round, 3);
+  } finally { old.close(); now.close(); }
 });

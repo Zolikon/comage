@@ -134,7 +134,7 @@ test('running lists this session\'s live servers, as JSON and as lines', async (
   try {
     const mine = await runAsync({ ...registry, CLAUDE_CODE_SESSION_ID: 'sess-a' }, 'running', '--json');
     assert.equal(mine.status, 0, mine.stderr);
-    assert.deepEqual(JSON.parse(mine.stdout), [{ name: basename(dir), url: s.url, document: realpathSync(join(dir, 'index.md')) }]);
+    assert.deepEqual(JSON.parse(mine.stdout), [{ name: basename(dir), url: s.url, document: realpathSync(join(dir, 'index.md')), round: 1 }]);
     const other = await runAsync({ ...registry, CLAUDE_CODE_SESSION_ID: 'sess-a' }, 'running', '--json', '--session', 'sess-b');
     assert.equal(other.stdout.trim(), '[]');
     assert.equal(other.status, 0);

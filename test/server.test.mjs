@@ -34,6 +34,12 @@ test('state, round gating, decisions, static guards', async () => {
     assert.equal((await fetch(`${base}/api/round/1`)).status, 200);
     const uc = await post('/api/comments', { anchor: { kind: 'article' }, body: 'mine' });
     assert.equal((await uc.json()).id, 'c2');
+    const put = (p, body) => fetch(base + p, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const edited = await put('/api/comments/c2', { body: 'mine, reworded' });
+    assert.equal(edited.status, 200);
+    assert.equal((await edited.json()).body, 'mine, reworded');
+    assert.equal((await put('/api/comments/c1', { body: 'x' })).status, 403);
+    assert.equal((await put('/api/comments/c2', { body: ' ' })).status, 400);
     assert.equal((await fetch(`${base}/api/comments/c2`, { method: 'DELETE', headers: { 'content-type': 'application/json' } })).status, 200);
     // CSRF guards
     assert.equal((await fetch(`${base}/api/submit`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' })).status, 415);

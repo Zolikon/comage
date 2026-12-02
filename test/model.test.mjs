@@ -211,6 +211,24 @@ test('user can delete own comment, not a reviewer comment', () => {
   assert.equal(m.load(dir).comments.length, 1);
 });
 
+test('user can edit own comment until Claude answers it', () => {
+  const { dir, created: [c] } = opened();
+  const u = m.userComment(dir, { anchor: { kind: 'article' }, body: 'mine' });
+  const e = m.editComment(dir, u.id, { body: '  mine, reworded  ' });
+  assert.equal(e.body, 'mine, reworded');
+  assert.deepEqual({ id: e.id, round: e.round, status: e.status, anchor: e.anchor }, { id: u.id, round: u.round, status: u.status, anchor: u.anchor });
+  assert.equal(m.load(dir).comments.find((x) => x.id === u.id).body, 'mine, reworded');
+  assert.throws(() => m.editComment(dir, u.id, { body: '   ' }), /comment body required/);
+  assert.throws(() => m.editComment(dir, u.id, {}), /comment body required/);
+  assert.throws(() => m.editComment(dir, c.id, { body: 'x' }), (err) => err.status === 403); // a reviewer's comment
+  m.submit(dir);
+  assert.throws(() => m.editComment(dir, u.id, { body: 'x' }), (err) => err.status === 409); // round not open
+  m.nextRound(dir);
+  m.reply(dir, u.id, { kind: 'reply', body: 'ok' });
+  m.publish(dir);
+  assert.throws(() => m.editComment(dir, u.id, { body: 'x' }), (err) => err.status === 403); // Claude has answered
+});
+
 test('nextRound requires submitted', () => {
   const { dir } = opened();
   assert.throws(() => m.nextRound(dir), (e) => e.status === 409);

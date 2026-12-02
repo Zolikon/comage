@@ -1,1 +1,1 @@
-{ "modules": ["./footer.ts"] }
+{ "modules": ["./index.ts"] }

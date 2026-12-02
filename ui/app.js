@@ -629,7 +629,7 @@ function formEl(where) {
   const label = SEND_LABEL[f.kind];
   return h('div', { class: 'form' }, ta, h('div', { class: 'row' },
     h('span', { class: 'muted', style: 'margin-right:auto;font-size:12px' }, '⌘↵ to send'),
-    h('button', { class: 'small ghost', title: 'Larger editor', 'aria-label': 'Larger editor', onclick: openBig }, '⤢'),
+    h('button', { class: 'ghost icon', title: 'Larger editor', 'aria-label': 'Larger editor', onclick: openBig }, '⤢'),
     h('button', { class: 'small', onclick: cancelForm }, 'Cancel'),
     h('button', { class: 'small primary', onclick: sendForm }, label)));
 }
@@ -671,7 +671,7 @@ function openBig() {
     ta,
     h('div', { class: 'row' },
       h('span', { class: 'muted' }, '⌘↵ to send · Esc for the small form'),
-      h('button', { class: 'ghost', title: 'Back to the small form (Esc)', 'aria-label': 'Back to the small form', onclick: () => closeBig({ keepForm: true }) }, '⤡'),
+      h('button', { class: 'ghost icon', title: 'Back to the small form (Esc)', 'aria-label': 'Back to the small form', onclick: () => closeBig({ keepForm: true }) }, '⤡'),
       h('button', { onclick: cancelForm }, 'Cancel'),
       h('button', { class: 'primary', onclick: sendForm }, SEND_LABEL[f.kind]))));
   editorEl.hidden = false;

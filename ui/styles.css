@@ -34,6 +34,8 @@ button.approve-doc { background: #15803d; border-color: #15803d; color: #fff; } 
 @media (prefers-color-scheme: dark) { button.approve-doc { background: var(--ok); border-color: var(--ok); color: #0b1220; } }
 button.ghost { background: transparent; }
 button.small { padding: 2px 8px; font-size: 13px; }
+/* A button that is one glyph (expand / collapse the comment editor): large enough to see and to hit. */
+button.icon { font-size: 22px; line-height: 1; padding: 1px 7px 3px; font-weight: 600; }
 select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
 textarea { width: 100%; min-height: 64px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
 kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel-2); }

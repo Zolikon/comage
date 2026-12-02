@@ -255,3 +255,50 @@ test('wait exits when the author approves', async () => {
   assert.equal(out.status, 0, out.stderr);
   assert.equal(JSON.parse(out.stdout).roundStatus, 'approved');
 });
+
+// ---- close: the author shuts the UI, nothing is sent, the review is kept ----
+
+test('close with no UI running says so and marks nothing', () => {
+  const dir = tmpArticle();
+  run('init', dir);
+  const out = run('close', dir);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^no ReWriter UI is running for .*index\.md\n$/);
+  assert.equal('uiClosedAt' in m.load(dir), false);
+});
+
+test('close stops the running UI, keeps the review, and status says what happened', async () => {
+  const dir = tmpArticle();
+  run('init', dir); run('publish', dir);
+  const s = await startServer(dir, { open: false, log: () => {} });
+  try {
+    const out = await runAsync({}, 'close', dir);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /^ReWriter for .*index\.md is closing: nothing was sent, the review is kept\n$/);
+    await s.closed;
+    assert.equal(m.load(dir).rounds.at(-1).status, 'open');
+    assert.match(run('status', dir).stdout, /\nReWriter was closed by the author on \S+: nothing was sent\. Open it again \(serve\) only when they ask\.\n$/);
+  } finally { await s.close(); }
+});
+
+test('wait exits on a close made while it waits, and not on an older one', async () => {
+  const dir = tmpArticle();
+  run('init', dir); run('publish', dir);
+  m.closeUi(dir); // an old close: the UI was shut before this wait began
+  await new Promise((r) => setTimeout(r, 20));
+  const stale = await runAsync({}, 'wait', dir, '--timeout', '1');
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /timed out/);
+  const waiting = runAsync({}, 'wait', dir, '--timeout', '10');
+  await new Promise((r) => setTimeout(r, 400));
+  const { uiClosedAt } = m.closeUi(dir);
+  const out = await waiting;
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual([JSON.parse(out.stdout).roundStatus, JSON.parse(out.stdout).uiClosedAt], ['open', uiClosedAt]);
+});
+
+test('the usage text lists close and says wait also ends on it', () => {
+  const help = run('help').stdout;
+  assert.match(help, /^  close {32}stop the review UI for this document; nothing is sent, the review is kept$/m);
+  assert.match(help, /block until the author ends the round \(submits or approves\) or closes the UI, then print pending/);
+});

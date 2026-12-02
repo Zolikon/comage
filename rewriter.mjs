@@ -26,7 +26,8 @@ const USAGE = `ReWriter — local review rounds for markdown documents (articles
                                        ask for an AI review for the author (same as the UI's "AI review" button)
   approve   [--note N]                 approve the document as it stands: the review is closed, its UI stops
                                        and its state is removed
-  wait      [--timeout seconds]        block until the author ends the round (submits or approves), then print pending
+  close                                stop the review UI for this document; nothing is sent, the review is kept
+  wait      [--timeout seconds]        block until the author ends the round (submits or approves) or closes the UI, then print pending
   serve     [--port 4870] [--no-open] [--idle-minutes 120]
                                        start the review UI, or print the URL of the one already running for
                                        this document; it stops after --idle-minutes with no browser tab (0 = never)
@@ -90,6 +91,7 @@ function status(dir, session) {
       submitted: `${asked} Next: Claude runs \`next\`, then \`pending\`.`,
       approved: 'Next: nothing. The author approved this version; the review is closed and its state is being removed. A document that has to change after all gets a new review (`init`).',
     }[r.status],
+    ...(s.uiClosedAt ? [`ReWriter was closed by the author on ${s.uiClosedAt}: nothing was sent. Open it again (serve) only when they ask.`] : []),
   ];
   process.stdout.write(`${lines.join('\n')}\n`);
 }
@@ -137,11 +139,16 @@ async function main() {
       // cleaned up before this started or between two looks, or removed elsewhere) is reported as "gone",
       // not as an error telling the caller to start one: for a document that was under review, no review
       // means the review is over.
+      // The author closing ReWriter ends the wait too, with the round as it was: only a close made after
+      // this began counts. The mark of an older one may still be there for a moment: the skill starts
+      // `serve` in the background and `wait` right after, and it is the new server that takes it off.
+      const startedAt = new Date().toISOString();
       const deadline = flags.timeout ? Date.now() + Number(flags.timeout) * 1000 : Infinity;
       for (;;) {
         try {
           const s = m.load(dir);
-          if (['submitted', 'approved'].includes(s.rounds[s.rounds.length - 1].status)) { out(m.pending(dir, { session })); break; }
+          const closedNow = Boolean(s.uiClosedAt) && s.uiClosedAt >= startedAt;
+          if (closedNow || ['submitted', 'approved'].includes(s.rounds[s.rounds.length - 1].status)) { out(m.pending(dir, { session })); break; }
         } catch (e) {
           if (e.status !== 404) throw e;
           out({ roundStatus: 'gone' });
@@ -180,6 +187,16 @@ async function main() {
       const { servedBy } = await import('./lib/server.mjs');
       // Only this approval is removed: a review started on the document in the meantime is left alone.
       if (!(await servedBy(dir))) { await sleep(APPROVED_REMOVE_MS); m.removeApproved(dir, approvedAt); }
+      break;
+    }
+    // "Close ReWriter", asked for in chat: same as the UI's button. The running server sees the mark,
+    // tells its tabs and stops; the review is kept. With no UI running there is nothing to close.
+    case 'close': {
+      const { servedBy } = await import('./lib/server.mjs');
+      const doc = m.articlePath(dir);
+      if (!(await servedBy(dir))) { process.stdout.write(`no ReWriter UI is running for ${doc}\n`); break; }
+      m.closeUi(dir);
+      process.stdout.write(`ReWriter for ${doc} is closing: nothing was sent, the review is kept\n`);
       break;
     }
     case 'publish': out(m.publish(dir, { session })); break;

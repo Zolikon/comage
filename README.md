@@ -39,7 +39,7 @@ describing where they are, and hoping the fix landed in the right place. ReWrite
   - [Review rounds](#review-rounds)
   - [When ReWriter opens by itself](#when-rewriter-opens-by-itself)
   - [Several sessions at once](#several-sessions-at-once)
-    - [Footer link](#footer-link)
+    - [Status line](#status-line)
   - [Reviewers](#reviewers)
 - [Layout](#layout)
 - [License](#license)
@@ -125,6 +125,12 @@ line under it says where the round stands ("Now: 2 item(s) waiting for Claude. N
   do not hold it back; they are not acted on (the dialog tells you how many), and the review's state is
   removed. If the document has to change after all, it gets a new review.
 
+**Close ReWriter**, set apart from those three, is the off switch for when the answer is "not now". It asks
+first, then stops ReWriter for this document and closes its tab. Nothing is sent to Claude and nothing is
+lost: your comments and decisions stay as they are, and Claude leaves the review alone until you ask it to
+carry on, when ReWriter comes back on the same address with the round as you left it. A tab that still
+holds text you have not sent is not closed: it stays, read-only, with your text.
+
 **Approve all**, above the comment list, approves every reviewer comment in the list that has no decision
 yet, after asking. It takes what the list shows: filter by severity or reviewer first to approve only
 some. Each approval can be undone on its card.
@@ -176,8 +182,8 @@ ReWriter is safe to use from any number of Claude sessions in parallel.
 - Each document has its own review state, so sessions working on different documents share nothing.
 - Each document has one UI server. A second session asking for it gets the running server's URL instead
   of a new one. A server stops by itself after two hours without a browser tab (`serve --idle-minutes N`,
-  `0` = never), or as soon as its review is approved, and comes back on the same URL when it is started
-  again.
+  `0` = never), as soon as its review is approved, or when you close ReWriter, and comes back on the same
+  URL when it is started again.
 - While Claude works on a round, that round belongs to the session that picked it up. If two sessions
   watch the same document, one gets the round and the other is told to leave it. `rewriter claim <doc>`
   hands a round to a new session when the one that held it is gone.
@@ -185,12 +191,20 @@ ReWriter is safe to use from any number of Claude sessions in parallel.
 - The browser tab is named after the Claude session working on the review (`<session title> · <document>`),
   and follows the session when it is retitled or renamed.
 
-#### Footer link
+#### Status line
 
-While a review UI that a session opened is running, ReWriter shows its address under that session's
-prompt (`ReWriter · auth.md http://127.0.0.1:4870/`), one entry per document. It goes away when the server
-stops, and a session with no review UI shows nothing. `rewriter running` prints the same list. Terminal
-only for now.
+While a review UI that a session opened is running, ReWriter says so under that session's prompt, one line
+per document:
+
+```
+Review in progress: [ReWriter] has auth.md opened (round 2) | [Close ReWriter]
+```
+
+The two bracketed parts are links. `[ReWriter]` opens the review in the browser. `[Close ReWriter]` opens
+it with the **Close ReWriter** question already up, so that nothing is shut by a stray click. The line
+goes away when the server stops, and a session with no review UI shows nothing. `rewriter running` prints
+the same list with the addresses, and `rewriter close <doc>` closes one from the command line. Terminal
+only for now; in a terminal that draws no links, each link is followed by its address.
 
 ### Reviewers
 
@@ -241,7 +255,7 @@ ask Claude in chat for "the default panel".
 | `agents/reviewer.md` | the subagent every reviewer runs as: review rules, output format, read-only tools |
 | `bin/rewriter` | CLI launcher, on Claude's `PATH` while the plugin is enabled |
 | `rewriter.mjs`, `lib/` | CLI, review model, local server, reviewer registry |
-| `hooks/` | what the plugin adds to Claude Code itself: the footer link (`footer.ts`) and the reminder to open a document in ReWriter (`remind.ts`), loaded through `index.ts` |
+| `hooks/` | what the plugin adds to Claude Code itself: the status line about a running review (`footer.tsx`) and the reminder to open a document in ReWriter (`remind.ts`), loaded through `index.ts` |
 | `ui/` | browser UI |
 | `vendor/` | bundled `marked` (MIT), so no install step |
 | `test/` | `npm test` |

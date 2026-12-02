@@ -519,3 +519,90 @@ test('the server is closed before the review is removed, so no tab is sent to a 
     await stopped(s);
   } finally { tab.abort(); await s.close(); }
 });
+
+// ---- Close ReWriter: the server stops, the review stays ----
+
+test('closing in the UI stops the server and keeps the review', async () => {
+  const dir = reviewed();
+  const s = await serve(dir, { port: await freePort(), session: 'sess-a' });
+  try {
+    m.publish(dir);
+    const before = m.load(dir);
+    const res = await post(s, '/api/close', {});
+    assert.equal(res.status, 200);
+    const { uiClosedAt } = await res.json();
+    assert.equal((await post(s, '/api/close', {})).status, 200, 'asked twice: still fine');
+    await stopped(s);
+    assert.match(s.out(), /ReWriter: closed by the author, nothing was sent: stopping \(run serve again to reopen http:\/\/127\.0\.0\.1:\d+\/\)\n/);
+    assert.deepEqual(await listRunning({ session: 'sess-a' }), []);
+    assert.equal(existsSync(record(dir)), false);
+    const { uiClosedAt: stored, ...rest } = m.load(dir);
+    assert.ok(stored >= uiClosedAt);
+    assert.deepEqual(rest, before);
+  } finally { await s.close(); }
+});
+
+test('closing from the CLI side stops a running server too, after telling its tabs', async () => {
+  const dir = reviewed();
+  const s = await serve(dir, { port: await freePort() });
+  const tab = new AbortController();
+  try {
+    m.publish(dir);
+    const reader = (await fetch(`${s.url}api/events`, { signal: tab.signal })).body.getReader();
+    await reader.read();
+    await pause(300);
+    m.closeUi(dir);
+    assert.match(new TextDecoder().decode((await reader.read()).value), /event: change/);
+    await stopped(s);
+  } finally { tab.abort(); await s.close(); }
+});
+
+test('a server started on a closed review removes the mark and stays up', async () => {
+  const dir = reviewed();
+  m.publish(dir);
+  m.closeUi(dir);
+  const s = await serve(dir, { port: await freePort() });
+  try {
+    assert.equal('uiClosedAt' in m.load(dir), false);
+    await pause(3500); // past the 2 s check and the 1 s goodbye
+    assert.equal((await fetch(`${s.url}api/ping`)).status, 200);
+  } finally { await s.close(); }
+});
+
+test('serve inside the goodbye second waits for the closing server instead of reusing it', async () => {
+  const dir = reviewed();
+  const port = await freePort();
+  const s = await serve(dir, { port });
+  let next;
+  try {
+    m.publish(dir);
+    await post(s, '/api/close', {});
+    next = await serve(dir, { port });
+    assert.equal(next.reused, false);
+    assert.equal((await fetch(`${next.url}api/ping`)).status, 200);
+    assert.equal('uiClosedAt' in m.load(dir), false);
+  } finally { await s.close(); await next?.close(); }
+});
+
+test('a review approved inside the goodbye second of a close is still removed', async () => {
+  const dir = reviewed();
+  const s = await serve(dir, { port: await freePort() });
+  try {
+    m.publish(dir);
+    await post(s, '/api/close', {});
+    m.approve(dir);
+    await stopped(s);
+    assert.throws(() => m.load(dir), (e) => e.status === 404);
+  } finally { await s.close(); }
+});
+
+test('POST /api/close sits behind the same guards as the other writes; ping says which round', async () => {
+  const dir = reviewed();
+  const s = await serve(dir, { port: await freePort() });
+  try {
+    assert.equal((await post(s, '/api/close', {}, { 'content-type': 'text/plain' })).status, 415);
+    assert.equal((await post(s, '/api/close', {}, { 'content-type': 'application/json', origin: 'http://evil.example' })).status, 403);
+    assert.equal('uiClosedAt' in m.load(dir), false);
+    assert.equal((await (await fetch(`${s.url}api/ping`)).json()).round, 1);
+  } finally { await s.close(); }
+});

@@ -1,6 +1,6 @@
 import { normalizeWs, findQuote, makeTextAnchor, pageTitle } from '/lib/text.mjs';
 import { stageOf, initials, hues, elapsed, stepAt, REVIEW_STEPS } from '/lib/stage.mjs';
-import { flowOf, pendingCounts, needsDecision, ignoredForNow } from '/lib/flow.mjs';
+import { flowOf, pendingCounts, needsDecision, ignoredForNow, closeQuestion } from '/lib/flow.mjs';
 
 const SEVS = ['BLOCKER', 'MAJOR', 'MINOR', 'NITPICK'];
 const SEV_RANK = { USER: 0, NITPICK: 1, MINOR: 2, MAJOR: 3, BLOCKER: 4 };
@@ -37,7 +37,10 @@ const whoLabel = (c) => (c.author === 'user' ? 'You' : (c.reviewers.length ? c.r
 const latest = () => ui.data.review.rounds[ui.data.review.rounds.length - 1];
 const viewedRound = () => ui.viewRound ?? latest().n;
 const isPast = () => ui.viewRound !== null && ui.viewRound !== latest().n;
-const readOnly = () => isPast() || latest().status !== 'open';
+// The author closed ReWriter (the header button, the link a Claude Code session shows, or `rewriter
+// close`): its server is stopping or gone, so nothing on this page can be saved until it is opened again.
+const uiClosed = () => Boolean(ui.data?.review.uiClosedAt);
+const readOnly = () => isPast() || latest().status !== 'open' || uiClosed();
 // Which outcome a round's request asked for; requests from before modes existed only have aiReview.
 const reqMode = (rq) => rq?.mode || (rq?.aiReview ? 'review' : 'fix');
 const names = (rq) => rq.reviewers.map((r) => r.persona).join(', ');
@@ -112,6 +115,7 @@ async function load() {
         if (key === ui.lastKey) continue; // nothing changed: keep DOM (and the user's text selection)
         ui.lastKey = key;
         const statusBefore = ui.data ? latest().status : null; // null: this is the page's first look
+        const wasOpen = Boolean(ui.data) && !uiClosed(); // this page was showing a ReWriter that was up
         ui.data = fresh;
         const rounds = ui.data.review.rounds;
         if (ui.viewRound !== null && !rounds.some((r) => r.n === ui.viewRound && r.publishedAt)) ui.viewRound = null;
@@ -120,6 +124,11 @@ async function load() {
         // Approved while this tab was showing the review (here, in another tab, or by Claude for the
         // author): the tab is done. One that opens an already approved review is there to show it.
         if (statusBefore && statusBefore !== 'approved' && latest().status === 'approved') closeTab();
+        // ReWriter was closed while this tab was showing the review: the tab goes too, unless it holds
+        // words the author has not sent. Those stay on screen, to be copied or sent once it is open again.
+        else if (wasOpen && fresh.review.uiClosedAt && !formDirty()) closeTab();
+        // The link a Claude Code session shows opens the page to ask this one question.
+        if (statusBefore === null) closeFromLink();
       } catch (e) { toast(e.message, true); }
     } while (loading.again);
   })();
@@ -325,7 +334,9 @@ function render() {
     // Close whatever could still send a change: an open question, the round dialogs, a comment form, the "Comment" button.
     closeAsk(false);
     if (!dlg.hidden) closeSubmit();
-    if (ui.form) { if (ui.form.kind === 'new') closePopover(); ui.form = null; }
+    // ...but not a form with unsent words on a page that is read-only because ReWriter was closed: the
+    // round is still the author's, and the words are still theirs to keep.
+    if (ui.form && !(uiClosed() && formDirty())) { if (ui.form.kind === 'new') closePopover(); ui.form = null; }
     $('#sel-btn').hidden = true;
   }
   if (!ui.form?.big) hideBig(); // the large editor never outlives its form
@@ -345,6 +356,7 @@ function render() {
   st.className = `pill st-${isPast() ? 'past' : L.status}${withClaude ? ' working' : ''}`;
 
   $('#review-btn').disabled = readOnly();
+  $('#close-btn').disabled = L.status === 'approved' || uiClosed();
   // While the author has the round, lib/flow.mjs says which button is the next step, which one is off and
   // why, and what the line under the header reads. In every other state both buttons are off and the
   // banner or the stage speaks.
@@ -370,7 +382,11 @@ function render() {
   let msg = '';
   let info = false;
   if (ui.view?.error) msg = `Document could not be loaded: ${ui.view.error}`;
-  else if (isPast()) {
+  else if (uiClosed() && L.status !== 'approved') {
+    // Shown where the browser would not let the tab close itself, and for the second before it does.
+    info = true;
+    msg = 'ReWriter was closed: nothing was sent to Claude, and your comments are kept. You can close this tab. To carry on, ask Claude to open the review again; this page then comes back by itself.';
+  } else if (isPast()) {
     msg = `Viewing the round ${ui.viewRound} snapshot (read-only). Comments show their current status.`;
     // An earlier round looked at while Claude is at work: say how to get back to watching.
     if (stageOf(review)) msg += ` Claude is at work meanwhile: pick "Round ${L.n} (current)" in the round list to go back.`;
@@ -388,7 +404,7 @@ function render() {
     info = true;
     msg = `Approved on ${new Date(L.approvedAt).toLocaleDateString()}. This review is closed and its server has stopped, so this page no longer updates: you can close this tab. To review the document again, ask Claude to start a new review.`;
   }
-  banner.hidden = !msg || withClaude; // the stage says it itself
+  banner.hidden = !msg || (withClaude && !uiClosed()); // the stage says it itself, except that ReWriter was closed
   banner.textContent = msg;
   banner.className = [info ? 'info' : '', withClaude ? 'busy' : ''].join(' ').trim();
 
@@ -1048,6 +1064,27 @@ function openSubmitDialog() {
     h('div', { class: 'row' }, h('button', { onclick: closeSubmit }, 'Cancel'), send));
 }
 
+// "Close ReWriter": the off switch. Nothing is sent, the review is kept, the server stops and this tab
+// closes (see load). It is not a way to end a round, so it is on offer whatever the round is doing, and it
+// always asks first.
+async function closeRewriter() {
+  if (!ui.data || latest().status === 'approved' || uiClosed()) return;
+  if (holdForm()) return;
+  closePopover(); closeForm();
+  if (!(await ask(closeQuestion(ui.data.review), { ok: 'Close ReWriter', cancel: 'Keep reviewing' }))) return;
+  try { await api('POST', '/api/close'); } catch (e) { toast(e.message, true); return; }
+  toast('ReWriter closed');
+  await load();
+}
+// `<url>#close`, the link a Claude Code session shows under its prompt: the page opens and asks at once.
+// The fragment is taken off the address first, so a reload does not ask again. It is a fragment so that
+// the server never sees it: no request closes anything by being fetched.
+function closeFromLink() {
+  if (location.hash !== '#close') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  closeRewriter();
+}
+
 // "Approve document": this version is final. It ends the review, so it always asks first. It is not on
 // offer while anything waits for Claude (an approval must never be a way to lose requests without
 // noticing), and it says in so many words what it does leave undone: reviewer comments nobody decided on.
@@ -1415,6 +1452,7 @@ async function openReviewDialog() {
 $('#submit-btn').addEventListener('click', openSubmitDialog);
 $('#review-btn').addEventListener('click', openReviewDialog);
 $('#approve-btn').addEventListener('click', openApproveDialog);
+$('#close-btn').addEventListener('click', closeRewriter);
 // Close on a click that both starts and ends on the backdrop: a text selection dragged out of the card must not.
 let pressedBackdrop = false;
 dlg.addEventListener('mousedown', (e) => { pressedBackdrop = e.target === dlg; });

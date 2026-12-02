@@ -580,3 +580,49 @@ test('init over an approved review works when that review was what made the fold
   assert.equal(state.rounds[0].status, 'preparing');
   assert.equal(m.load(doc).rounds.length, 1);
 });
+
+// ---- Close ReWriter: the author shut the UI; nothing was asked for, nothing is lost ----
+
+test('closeUi marks the review and changes nothing else, whatever the round is doing', () => {
+  for (const prepare of [() => {}, (d) => m.publish(d), (d) => { m.publish(d); m.submit(d); }]) {
+    const dir = tmpArticle();
+    m.init(dir);
+    m.addComments(dir, [{ severity: 'MAJOR', body: 'x', quote: 'The cat ran' }]);
+    prepare(dir);
+    const before = m.load(dir);
+    const { uiClosedAt } = m.closeUi(dir);
+    assert.match(uiClosedAt, /^\d{4}-\d\d-\d\dT/);
+    const { uiClosedAt: stored, ...rest } = m.load(dir);
+    assert.equal(stored, uiClosedAt);
+    assert.deepEqual(rest, before);
+  }
+});
+
+test('closeUi twice keeps the later time; uiOpened removes the mark and is harmless without one', () => {
+  const dir = tmpArticle();
+  m.init(dir);
+  const first = m.closeUi(dir).uiClosedAt;
+  assert.ok(m.closeUi(dir).uiClosedAt >= first);
+  m.uiOpened(dir);
+  assert.equal('uiClosedAt' in m.load(dir), false);
+  m.uiOpened(dir);
+  assert.equal('uiClosedAt' in m.load(dir), false);
+});
+
+test('closeUi is refused on an approved review', () => {
+  const dir = tmpArticle();
+  m.init(dir); m.publish(dir); m.approve(dir);
+  assert.throws(() => m.closeUi(dir), (e) => e.status === 409 && /approved/.test(e.message));
+});
+
+test('pending and publish carry uiClosedAt only while it is set', () => {
+  const dir = tmpArticle();
+  m.init(dir);
+  assert.equal('uiClosedAt' in m.pending(dir), false);
+  const { uiClosedAt } = m.closeUi(dir);
+  assert.equal(m.pending(dir).uiClosedAt, uiClosedAt);
+  const round = m.publish(dir);
+  assert.equal(round.uiClosedAt, uiClosedAt);
+  assert.equal(round.status, 'open');
+  assert.equal('uiClosedAt' in m.load(dir).rounds.at(-1), false, 'the stored round does not get the key');
+});

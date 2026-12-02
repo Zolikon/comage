@@ -1,5 +1,6 @@
 import { normalizeWs, findQuote, makeTextAnchor, pageTitle } from '/lib/text.mjs';
 import { stageOf, initials, hues, elapsed, stepAt, REVIEW_STEPS } from '/lib/stage.mjs';
+import { flowOf, pendingCounts } from '/lib/flow.mjs';
 
 const SEVS = ['BLOCKER', 'MAJOR', 'MINOR', 'NITPICK'];
 const SEV_RANK = { USER: 0, NITPICK: 1, MINOR: 2, MAJOR: 3, BLOCKER: 4 };
@@ -12,7 +13,7 @@ const stageEl = $('#stage');
 const ui = {
   data: null, view: null, viewRound: null,
   sev: new Set(), status: 'active', reviewer: '',
-  selected: null, form: null, // form: { id, kind: approve|new, text, anchor? }
+  selected: null, form: null, // form: { id, kind: approve|new|edit, text, anchor? (new), orig? (edit) }
   plain: '', order: [], loc: new Map(), snapCache: new Map(), hoverBlock: null, selAnchor: null,
 };
 
@@ -291,6 +292,9 @@ function renderStage(st) {
 }
 
 // ---------- filters ----------
+// A comment the author may still take back or reword: their own, and Claude has not answered it.
+const unanswered = (c) => c.author === 'user' && !c.thread.some((t) => t.author === 'ai');
+const editable = (c) => unanswered(c) && c.status !== 'resolved';
 // Set aside by the author for this round: still open, asked again next round.
 const ignoredForNow = (c) => c.status === 'open' && c.decision?.type === 'ignore';
 
@@ -341,9 +345,26 @@ function render() {
   st.textContent = isPast() ? 'snapshot' : ({ submitted: 'Waiting for Claude', preparing: 'Claude is working', approved: 'Approved' }[L.status] || L.status);
   st.className = `pill st-${isPast() ? 'past' : L.status}${withClaude ? ' working' : ''}`;
 
-  $('#submit-btn').disabled = readOnly();
   $('#review-btn').disabled = readOnly();
-  $('#approve-btn').disabled = readOnly();
+  // While the author has the round, lib/flow.mjs says which button is the next step, which one is off and
+  // why, and what the line under the header reads. In every other state both buttons are off and the
+  // banner or the stage speaks.
+  const flow = isPast() ? null : flowOf(review);
+  ui.flow = flow;
+  const sendBtn = $('#submit-btn');
+  sendBtn.textContent = flow?.send.label || 'Send to Claude';
+  sendBtn.disabled = !flow || flow.send.disabled;
+  sendBtn.title = flow?.send.title || '';
+  sendBtn.classList.toggle('primary', flow?.primary === 'send');
+  const approveBtn = $('#approve-btn');
+  approveBtn.disabled = !flow || flow.approve.disabled;
+  approveBtn.title = flow?.approve.title || '';
+  approveBtn.classList.toggle('approve-doc', flow?.primary === 'approve');
+  const flowEl = $('#flow');
+  flowEl.hidden = !flow;
+  flowEl.replaceChildren(...(flow ? flow.hint.map((p) => (p.filter
+    ? h('button', { class: 'link', title: 'Show these comments', onclick: () => { ui.status = p.filter; render(); } }, p.text)
+    : p.text)) : []));
 
   const banner = $('#banner');
   const prev = review.rounds[review.rounds.length - 2]; // the round whose request Claude is working on
@@ -558,7 +579,8 @@ function renderCard(c, where) {
     if (c.status !== 'resolved') {
       btn('Resolve', '', () => act(() => api('POST', `/api/comments/${c.id}/resolve`), 'Resolved'), 'r');
     } else btn('Reopen', '', () => act(() => api('POST', `/api/comments/${c.id}/reopen`)), 'r');
-    if (c.author === 'user' && !c.thread.some((t) => t.author === 'ai')) {
+    if (editable(c)) btn('Edit', '', () => openForm(c.id, 'edit'), 'e');
+    if (unanswered(c)) {
       btn('Delete', 'decline', async () => {
         if (await ask('Delete this comment?', { ok: 'Delete', danger: true })) act(() => api('DELETE', `/api/comments/${c.id}`));
       });
@@ -568,9 +590,12 @@ function renderCard(c, where) {
   return card;
 }
 
+// What the button that sends a comment form reads, by the form's kind.
+const SEND_LABEL = { approve: 'Approve', new: 'Add comment', edit: 'Save' };
+
 function formEl(where) {
   const f = ui.form;
-  const placeholder = { approve: 'Approve, with a note for Claude…', new: 'Your comment for Claude…' }[f.kind];
+  const placeholder = { approve: 'Approve, with a note for Claude…', new: 'Your comment for Claude…', edit: 'Your comment for Claude…' }[f.kind];
   const ta = h('textarea', { placeholder, 'data-where': where });
   ta.value = f.text || '';
   ta.addEventListener('input', () => { f.text = ta.value; });
@@ -578,7 +603,7 @@ function formEl(where) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendForm(); }
     if (e.key === 'Escape') { e.preventDefault(); closeForm(); }
   });
-  const label = { approve: 'Approve', new: 'Add comment' }[f.kind];
+  const label = SEND_LABEL[f.kind];
   return h('div', { class: 'form' }, ta, h('div', { class: 'row' },
     h('span', { class: 'muted', style: 'margin-right:auto;font-size:12px' }, '⌘↵ to send'),
     h('button', { class: 'small', onclick: closeForm }, 'Cancel'),
@@ -594,7 +619,8 @@ function restoreFocus() {
 
 function openForm(id, kind) {
   if (readOnly()) return;
-  ui.form = { id, kind, text: '', focus: document.querySelector('#popover:not([hidden])') ? 'pop' : 'side' };
+  const body = kind === 'edit' ? byId(id).body : ''; // an edit starts from the comment as it is
+  ui.form = { id, kind, text: body, orig: body, focus: document.querySelector('#popover:not([hidden])') ? 'pop' : 'side' };
   select(id, { card: true, keepPopover: true });
   renderSidebar(); renderPopover(); restoreFocus();
 }
@@ -610,7 +636,7 @@ async function sendForm() {
   const f = ui.form;
   if (!f) return;
   const text = (f.text || '').trim();
-  if (f.kind === 'new' && !text) { toast('Write something first', true); return; }
+  if (f.kind !== 'approve' && !text) { toast('Write something first', true); return; } // only an approval goes without words
   try {
     if (f.kind === 'new') {
       const c = await api('POST', '/api/comments', { anchor: f.anchor, body: text });
@@ -618,6 +644,10 @@ async function sendForm() {
       ui.form = null;
       closePopover();
       toast('Comment added');
+    } else if (f.kind === 'edit') {
+      await api('PUT', `/api/comments/${f.id}`, { body: text });
+      ui.form = null;
+      toast('Comment saved');
     } else {
       await api('POST', `/api/comments/${f.id}/decision`, { type: f.kind, note: text });
       ui.form = null;
@@ -851,7 +881,7 @@ $('#reviewer-filter').addEventListener('change', (e) => { ui.reviewer = e.target
 $('#new-general').addEventListener('click', (e) => newComment({ kind: 'article' }, e.target.getBoundingClientRect()));
 $('#help-btn').addEventListener('click', () => { $('#help').hidden = false; });
 $('#help').addEventListener('click', () => { $('#help').hidden = true; });
-// ---------- ending a round: "Submit round" (Claude fixes) or "AI review" (reviewers read, nothing is fixed) ----------
+// ---------- ending a round: "Send to Claude" (Claude fixes), "AI review" (reviewers read, nothing is fixed) or "Approve document" ----------
 const dlg = $('#submit-dlg');
 // A dialog that holds work the author would lose sets dlgGuard: it returns the question to ask before a
 // backdrop click or Escape closes it, or '' when there is nothing to lose.
@@ -864,16 +894,7 @@ async function dismissDialog() {
 }
 const modelLabel = (m) => (m || 'session');
 
-// toFix: what Claude would act on after "Submit round". undecided: reviewer comments with no decision yet,
-// or set aside with "Ignore for now".
-// total: comments in either group (one can be in both), which is what an approval leaves as it is.
-function pendingCounts() {
-  const cs = ui.data.review.comments;
-  const undecided = cs.filter((c) => c.author === 'ai' && c.status === 'open' && (!c.decision || c.decision.type === 'ignore'));
-  const toFix = cs.filter((c) => c.status !== 'resolved' && (c.decision?.type === 'approve' || c.decision?.type === 'decline'
-    || (c.author === 'user' && !c.thread.some((t) => t.author === 'ai'))));
-  return { undecided: undecided.length, toFix: toFix.length, total: new Set([...undecided, ...toFix]).size };
-}
+const counts = () => pendingCounts(ui.data.review.comments); // { toFix, undecided }: see lib/flow.mjs
 
 function showDialog(...children) {
   dlg.replaceChildren(h('div', { class: 'help-card submit-card', onclick: (e) => e.stopPropagation() }, ...children));
@@ -896,34 +917,32 @@ function sendButton(label, done, body, { path = '/api/submit', cls = 'primary' }
 
 function openSubmitDialog() {
   if (readOnly()) return;
+  const { toFix, undecided } = counts();
+  if (!toFix) return; // nothing to send: the button is off, and its tooltip says so
   closePopover(); ui.form = null;
-  const { toFix, undecided } = pendingCounts();
   const note = h('textarea', { placeholder: 'Note for Claude about this round (optional)…' });
-  const send = sendButton('Submit round', 'Round submitted', () => ({ mode: 'fix', note: note.value.trim() }));
-  const gate = () => { send.disabled = toFix === 0 && !note.value.trim(); };
-  note.addEventListener('input', gate);
-  gate();
+  const send = sendButton(`Send ${toFix} to Claude`, 'Sent to Claude', () => ({ mode: 'fix', note: note.value.trim() }));
   showDialog(
-    h('h3', {}, `Submit round ${latest().n}`),
+    h('h3', {}, `Send to Claude: round ${latest().n}`),
     h('p', { class: 'muted' }, `${toFix} item(s) for Claude to act on.${undecided ? ` ${undecided} reviewer comment(s) have no decision and carry over.` : ''}`),
-    toFix ? null : h('p', { class: 'muted' }, 'Nothing for Claude to act on yet: comment, decide on a reviewer comment, or write a note below.'),
     note,
     h('div', { class: 'row' }, h('button', { onclick: closeSubmit }, 'Cancel'), send));
 }
 
-// "Approve": this version is final. It ends the review, so it always asks first, and it says in so many
-// words what will be left undone: an approval must never be a way to lose requests without noticing.
+// "Approve document": this version is final. It ends the review, so it always asks first. It is not on
+// offer while anything waits for Claude (an approval must never be a way to lose requests without
+// noticing), and it says in so many words what it does leave undone: reviewer comments nobody decided on.
 function openApproveDialog() {
   if (readOnly()) return;
+  const { toFix, undecided } = counts();
+  if (toFix) { toast(ui.flow?.approve.title || 'Something is waiting for Claude: send it first', true); return; }
   closePopover(); ui.form = null;
-  const { toFix, undecided, total } = pendingCounts();
   const note = h('textarea', { placeholder: 'Note (optional)…' });
-  const send = sendButton('Approve', 'Approved', () => ({ note: note.value.trim() }), { path: '/api/approve', cls: 'approve-doc' });
-  const left = [toFix ? `${toFix} waiting for Claude` : '', undecided ? `${undecided} reviewer comment(s) without a decision` : ''].filter(Boolean).join(', ');
+  const send = sendButton('Approve document', 'Approved', () => ({ note: note.value.trim() }), { path: '/api/approve', cls: 'approve-doc' });
   showDialog(
-    h('h3', {}, 'Approve this version'),
+    h('h3', {}, 'Approve document'),
     h('p', {}, `Round ${latest().n} of ${ui.view?.title || ui.data.review.article} becomes final and the review is closed. Claude makes no further changes and no reviewers run.`),
-    total ? h('p', { class: 'warn' }, `${total} open item(s) will `, h('strong', {}, 'not be acted on'), `: ${left}.`) : null,
+    undecided ? h('p', { class: 'warn' }, `${undecided} reviewer comment(s) without a decision will `, h('strong', {}, 'not be acted on'), '.') : null,
     note,
     h('div', { class: 'row' }, h('button', { onclick: closeSubmit }, 'Cancel'), send));
 }
@@ -946,7 +965,7 @@ async function openReviewDialog() {
   let reg;
   try { reg = await api('GET', '/api/reviewers'); } catch (e) { toast(e.message, true); return; }
   closePopover(); ui.form = null;
-  const { toFix } = pendingCounts();
+  const { toFix } = counts();
   const byName = (name) => reg.reviewers.find((r) => r.persona === name);
 
   const hasProject = () => Boolean(reg.libraries?.project);
@@ -1254,7 +1273,7 @@ async function openReviewDialog() {
         'A reviewer with nothing to say reports nothing.'),
       h('li', {}, 'Claude merges findings that make the same point about the same text into one comment. It names every reviewer who raised it and keeps the highest severity. Opposing views stay separate.'),
       h('li', {}, 'All findings arrive together, as comments in the next round. The document itself is not changed.'),
-      h('li', {}, 'You approve or decline each comment, or ignore it for now, then press Submit round to have Claude fix what you approved.')));
+      h('li', {}, 'You approve or decline each comment, or ignore it for now, then press Send to Claude to have Claude fix what you approved.')));
   const helpBtn = h('button', { class: 'ghost small', title: 'How an AI review works', onclick: () => { help.hidden = !help.hidden; } }, '?');
 
   draw();
@@ -1262,7 +1281,7 @@ async function openReviewDialog() {
     h('h3', { class: 'rv-title' }, 'AI review', helpBtn),
     h('p', { class: 'muted' }, 'The reviewers in the panel read the document as it is now. Their findings arrive as comments in the next round.'),
     help,
-    toFix ? h('p', { class: 'muted' }, `Your ${toFix} pending item(s) stay as they are until you press Submit round.`) : null,
+    toFix ? h('p', { class: 'muted' }, `Your ${toFix} pending item(s) stay as they are until you press Send to Claude.`) : null,
     h('div', { class: 'rv-panes' }, left, right), note,
     h('div', { class: 'row' }, h('button', { onclick: closeSubmit }, 'Cancel'), send));
   dlg.firstChild.classList.add('wide');
@@ -1305,6 +1324,7 @@ document.addEventListener('keydown', (e) => {
   if (!c) return;
   if (k === 'a') decide(id, 'approve');
   else if (k === 'A') { e.preventDefault(); if (c.author === 'ai' && c.status === 'open' && !c.decision) openForm(id, 'approve'); }
+  else if (k === 'e') { if (!readOnly() && editable(c)) { e.preventDefault(); openForm(id, 'edit'); } }
   else if (k === 'd') decide(id, 'decline');
   else if (k === 'i') decide(id, 'ignore');
   else if (k === 'u') decide(id, 'clear');

@@ -46,3 +46,22 @@ test('the stage is built without anything from outside, and stands still for tho
     assert.doesNotMatch(text, /(?:src|href)=["']https?:|url\(\s*["']?https?:|@import|from ['"]https?:/, `${f} loads nothing from the network`);
   }
 });
+
+// While the author has the round, the header says what comes next (lib/flow.mjs).
+test('the header is drawn from lib/flow.mjs, under its new names', () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(app, /from '\/lib\/flow\.mjs'/);
+  assert.match(html, /<div id="banner" hidden><\/div>\s*<div id="flow" hidden><\/div>/);
+  assert.match(html, /<button id="submit-btn"[^>]*>Send to Claude<\/button>/);
+  assert.match(html, /<button id="approve-btn"[^>]*>Approve document<\/button>/);
+  assert.doesNotMatch(html, /id="(submit|approve)-btn" class=/); // the highlight is set by the flow, not fixed
+  for (const text of [html, app]) assert.doesNotMatch(text, /Submit round/);
+  assert.doesNotMatch(app, /function pendingCounts/); // one place counts: lib/flow.mjs
+});
+
+test('an own comment can be edited from its card', () => {
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(app, /api\('PUT', `\/api\/comments\/\$\{f\.id\}`/);
+  assert.match(readFileSync(join(UI, 'index.html'), 'utf8'), /<kbd>e<\/kbd>/);
+});

@@ -1,6 +1,6 @@
 import { normalizeWs, findQuote, makeTextAnchor, pageTitle } from '/lib/text.mjs';
 import { stageOf, initials, hues, elapsed, stepAt, REVIEW_STEPS } from '/lib/stage.mjs';
-import { flowOf, pendingCounts } from '/lib/flow.mjs';
+import { flowOf, pendingCounts, needsDecision, ignoredForNow } from '/lib/flow.mjs';
 
 const SEVS = ['BLOCKER', 'MAJOR', 'MINOR', 'NITPICK'];
 const SEV_RANK = { USER: 0, NITPICK: 1, MINOR: 2, MAJOR: 3, BLOCKER: 4 };
@@ -295,8 +295,6 @@ function renderStage(st) {
 // A comment the author may still take back or reword: their own, and Claude has not answered it.
 const unanswered = (c) => c.author === 'user' && !c.thread.some((t) => t.author === 'ai');
 const editable = (c) => unanswered(c) && c.status !== 'resolved';
-// Set aside by the author for this round: still open, asked again next round.
-const ignoredForNow = (c) => c.status === 'open' && c.decision?.type === 'ignore';
 
 function passes(c) {
   if (c.round > viewedRound()) return false;
@@ -305,7 +303,7 @@ function passes(c) {
   switch (ui.status) {
     case 'active': return c.status !== 'resolved' && !ignoredForNow(c);
     case 'ignored': return ignoredForNow(c);
-    case 'needs': return c.author === 'ai' && c.status === 'open' && !c.decision;
+    case 'needs': return needsDecision(c);
     case 'all': return true;
     default: return c.status === ui.status;
   }
@@ -506,7 +504,7 @@ async function approveAll() {
   if (readOnly()) return;
   const ids = undecidedShown().map((c) => c.id);
   if (!ids.length) return;
-  const all = counts().undecided;
+  const all = counts().left;
   const which = ids.length === all ? `all ${ids.length} reviewer comment(s) without a decision` : `the ${ids.length} reviewer comment(s) shown (of ${all} without a decision)`;
   if (!(await ask(`Approve ${which}? Claude applies them when you send the round. Each can be undone on its card.`, { ok: `Approve ${ids.length}` }))) return;
   act(async () => {
@@ -624,13 +622,15 @@ function formEl(where) {
   ta.addEventListener('input', () => { f.text = ta.value; });
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendForm(); }
-    if (e.key === 'Escape') { e.preventDefault(); closeForm(); }
+    // Not passed on: the question this may open would take the same key press as its answer. And a held
+    // key must not answer twice.
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) cancelForm(); }
   });
   const label = SEND_LABEL[f.kind];
   return h('div', { class: 'form' }, ta, h('div', { class: 'row' },
     h('span', { class: 'muted', style: 'margin-right:auto;font-size:12px' }, '⌘↵ to send'),
     h('button', { class: 'small ghost', title: 'Larger editor', 'aria-label': 'Larger editor', onclick: openBig }, '⤢'),
-    h('button', { class: 'small', onclick: closeForm }, 'Cancel'),
+    h('button', { class: 'small', onclick: cancelForm }, 'Cancel'),
     h('button', { class: 'small primary', onclick: sendForm }, label)));
 }
 
@@ -672,7 +672,7 @@ function openBig() {
     h('div', { class: 'row' },
       h('span', { class: 'muted' }, '⌘↵ to send · Esc for the small form'),
       h('button', { class: 'ghost', title: 'Back to the small form (Esc)', 'aria-label': 'Back to the small form', onclick: () => closeBig({ keepForm: true }) }, '⤡'),
-      h('button', { onclick: cancelBig }, 'Cancel'),
+      h('button', { onclick: cancelForm }, 'Cancel'),
       h('button', { class: 'primary', onclick: sendForm }, SEND_LABEL[f.kind]))));
   editorEl.hidden = false;
   ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
@@ -685,17 +685,6 @@ function closeBig({ keepForm = false } = {}) {
   renderSidebar(); renderPopover(); restoreFocus();
 }
 
-async function cancelBig() {
-  const f = ui.form;
-  if (!f) { hideBig(); return; }
-  const text = (f.text || '').trim();
-  const changed = f.kind === 'edit' ? text !== (f.orig || '').trim() : Boolean(text);
-  if (changed && !(await ask('Discard what you wrote?', { ok: 'Discard', cancel: 'Keep editing', danger: true }))) {
-    editorEl.querySelector('textarea')?.focus();
-    return;
-  }
-  if (ui.form === f) closeForm(); // unless it went meanwhile, with the round
-}
 // Close on a click that both starts and ends on the backdrop: a text selection dragged out of the card must not.
 let pressedEditorBackdrop = false;
 editorEl.addEventListener('mousedown', (e) => { pressedEditorBackdrop = e.target === editorEl; });
@@ -708,8 +697,36 @@ function restoreFocus() {
   if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
 }
 
+// Does the open form hold words that are saved nowhere? An edit does once it differs from the comment.
+function formDirty(f = ui.form) {
+  if (!f) return false;
+  const text = (f.text || '').trim();
+  return f.kind === 'edit' ? text !== (f.orig || '').trim() : Boolean(text);
+}
+
+// Asked before anything that would throw the open form away without the author having said so (a round
+// dialog, another form, another round): while it holds unsent words, that does not happen, and the author
+// is told why and put back into the form.
+function holdForm() {
+  if (!formDirty()) return false;
+  toast('Save or cancel your comment first', true);
+  if (ui.form.big) editorEl.querySelector('textarea')?.focus(); else restoreFocus();
+  return true;
+}
+
+// The author gives the form up (Cancel, Escape): unsent words go only after a question.
+async function cancelForm() {
+  const f = ui.form;
+  if (!f) { hideBig(); return; }
+  if (formDirty(f) && !(await ask('Discard what you wrote?', { ok: 'Discard', cancel: 'Keep editing', danger: true }))) {
+    if (ui.form === f) { if (f.big) editorEl.querySelector('textarea')?.focus(); else restoreFocus(); }
+    return;
+  }
+  if (ui.form === f) closeForm(); // unless it went meanwhile, with the round
+}
+
 function openForm(id, kind) {
-  if (readOnly()) return;
+  if (readOnly() || holdForm()) return;
   const body = kind === 'edit' ? byId(id).body : ''; // an edit starts from the comment as it is
   ui.form = { id, kind, text: body, orig: body, focus: document.querySelector('#popover:not([hidden])') ? 'pop' : 'side' };
   select(id, { card: true, keepPopover: true });
@@ -729,6 +746,8 @@ async function sendForm() {
   if (!f) return;
   const text = (f.text || '').trim();
   if (f.kind !== 'approve' && !text) { toast('Write something first', true); return; } // only an approval goes without words
+  if (f.sending) return; // a second ⌘↵ or click while the first is on its way
+  f.sending = true;
   try {
     if (f.kind === 'new') {
       const c = await api('POST', '/api/comments', { anchor: f.anchor, body: text });
@@ -745,6 +764,7 @@ async function sendForm() {
       ui.form = null;
     }
   } catch (e) {
+    f.sending = false;
     toast(e.message, true); // keep the form and what was typed
     return;
   }
@@ -884,7 +904,7 @@ function selectionAnchor() {
   return anchorFor(r.toString(), estimateStart(r.startContainer, r.startOffset));
 }
 function newComment(anchor, rect) {
-  if (readOnly() || !anchor) return;
+  if (readOnly() || !anchor || holdForm()) return;
   ui.form = { id: null, kind: 'new', text: '', anchor, focus: 'pop' };
   ui.lastRect = rect;
   $('#sel-btn').hidden = true;
@@ -953,8 +973,8 @@ docEl.addEventListener('click', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('#popover, .bubble, #doc [data-ids], #sel-btn, .rw-plus, #editor') && !$('#popover').hidden) {
-    if (!(ui.form && ui.form.focus === 'pop' && ui.form.text)) { closePopover(); if (ui.form?.focus === 'pop') ui.form = null; }
+  if (!e.target.closest('#popover, .bubble, #doc [data-ids], #sel-btn, .rw-plus, #editor, #ask') && !$('#popover').hidden) {
+    if (!(ui.form && ui.form.focus === 'pop' && (ui.form.text || ui.form.big))) { closePopover(); if (ui.form?.focus === 'pop') { ui.form = null; hideBig(); } }
   }
 });
 wrapEl.addEventListener('scroll', () => {
@@ -965,9 +985,10 @@ window.addEventListener('resize', () => { if (!mainEl.hidden) renderBubbles(); }
 
 // ---------- header controls ----------
 $('#round-select').addEventListener('change', (e) => {
+  if (holdForm()) { e.target.value = viewedRound(); return; }
   const n = Number(e.target.value);
   ui.viewRound = n === latest().n ? null : n;
-  closePopover(); ui.form = null;
+  closePopover(); closeForm();
   load();
 });
 $('#status-filter').addEventListener('change', (e) => { ui.status = e.target.value; render(); });
@@ -989,7 +1010,9 @@ async function dismissDialog() {
 }
 const modelLabel = (m) => (m || 'session');
 
-const counts = () => pendingCounts(ui.data.review.comments); // { toFix, undecided }: see lib/flow.mjs
+// { toFix, undecided, ignored } (see lib/flow.mjs), and `left`: the reviewer comments with no decision to
+// act on, waiting or set aside, which is what a round carries over and an approval leaves as it is.
+const counts = () => { const c = pendingCounts(ui.data.review.comments); return { ...c, left: c.undecided + c.ignored }; };
 
 function showDialog(...children) {
   dlg.replaceChildren(h('div', { class: 'help-card submit-card', onclick: (e) => e.stopPropagation() }, ...children));
@@ -1012,14 +1035,15 @@ function sendButton(label, done, body, { path = '/api/submit', cls = 'primary' }
 
 function openSubmitDialog() {
   if (readOnly()) return;
-  const { toFix, undecided } = counts();
+  const { toFix, left } = counts();
   if (!toFix) return; // nothing to send: the button is off, and its tooltip says so
-  closePopover(); ui.form = null;
+  if (holdForm()) return;
+  closePopover(); closeForm();
   const note = h('textarea', { placeholder: 'Note for Claude about this round (optional)…' });
   const send = sendButton(`Send ${toFix} to Claude`, 'Sent to Claude', () => ({ mode: 'fix', note: note.value.trim() }));
   showDialog(
     h('h3', {}, `Send to Claude: round ${latest().n}`),
-    h('p', { class: 'muted' }, `${toFix} item(s) for Claude to act on.${undecided ? ` ${undecided} reviewer comment(s) have no decision and carry over.` : ''}`),
+    h('p', { class: 'muted' }, `${toFix} item(s) for Claude to act on.${left ? ` ${left} reviewer comment(s) have no decision and carry over.` : ''}`),
     note,
     h('div', { class: 'row' }, h('button', { onclick: closeSubmit }, 'Cancel'), send));
 }
@@ -1029,9 +1053,10 @@ function openSubmitDialog() {
 // noticing), and it says in so many words what it does leave undone: reviewer comments nobody decided on.
 function openApproveDialog() {
   if (readOnly()) return;
-  const { toFix, undecided } = counts();
+  const { toFix, left } = counts();
   if (toFix) { toast(ui.flow?.approve.title || 'Something is waiting for Claude: send it first', true); return; }
-  closePopover(); ui.form = null;
+  if (holdForm()) return;
+  closePopover(); closeForm();
   const note = h('textarea', { placeholder: 'Note (optional)…' });
   const send = sendButton('Approve as it is', 'Approved', () => ({ note: note.value.trim() }), { path: '/api/approve', cls: 'approve-doc' });
   // What an approval means, in three plain lines: this text, no more changes, no more comments.
@@ -1040,8 +1065,8 @@ function openApproveDialog() {
     h('p', {}, 'You accept ', h('strong', {}, ui.view?.title || ui.data.review.article), ' ', h('strong', {}, 'exactly as you see it now'), ` (round ${latest().n}).`),
     h('ul', { class: 'means' },
       h('li', {}, h('strong', {}, 'The text stays as it is.'), ' Claude makes no further changes.'),
-      h('li', { class: undecided ? 'warn' : null }, h('strong', {}, 'No comment is acted on.'),
-        undecided ? ` ${undecided} reviewer comment(s) you have not decided on are left as they are.` : ' Nothing is waiting, and nothing can be added after this.'),
+      h('li', { class: left ? 'warn' : null }, h('strong', {}, 'No comment is acted on.'),
+        left ? ` ${left} reviewer comment(s) you have not decided on are left as they are.` : ' Nothing is waiting, and nothing can be added after this.'),
       h('li', {}, h('strong', {}, 'The review is closed.'), ' No reviewers run, and this tab closes. If the document has to change after all, it gets a new review.')),
     note,
     h('div', { class: 'row' }, h('button', { onclick: closeSubmit }, 'Cancel'), send));
@@ -1061,10 +1086,11 @@ const lastSaveTo = () => { try { return localStorage.getItem(SAVE_TO_KEY); } cat
 const rememberSaveTo = (scope) => { try { localStorage.setItem(SAVE_TO_KEY, scope); } catch { /* storage is off: ask again next time */ } };
 
 async function openReviewDialog() {
-  if (readOnly()) return;
+  if (readOnly() || holdForm()) return;
   let reg;
   try { reg = await api('GET', '/api/reviewers'); } catch (e) { toast(e.message, true); return; }
-  closePopover(); ui.form = null;
+  if (readOnly() || holdForm()) return; // things may have moved while the list was fetched
+  closePopover(); closeForm();
   const { toFix } = counts();
   const byName = (name) => reg.reviewers.find((r) => r.persona === name);
 
@@ -1410,7 +1436,12 @@ document.addEventListener('keydown', (e) => {
   // The large editor is open: Escape puts the text back into the small form, wherever the focus is, and
   // no shortcut reaches the page behind it.
   if (ui.form?.big) {
-    if (e.key === 'Escape') { e.preventDefault(); closeBig({ keepForm: true }); }
+    if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) closeBig({ keepForm: true }); }
+    else if (e.key === 'Tab') { // it is a dialog: Tab stays on what is in it
+      e.preventDefault();
+      const stops = [...editorEl.querySelectorAll('textarea, button')];
+      stops[(stops.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+    }
     return;
   }
   if (e.target.closest('textarea, input, select') || e.metaKey || e.ctrlKey || e.altKey) {
@@ -1421,7 +1452,13 @@ document.addEventListener('keydown', (e) => {
   const id = ui.selected;
   const c = id && byId(id);
   const k = e.key;
-  if (k === 'Escape') { $('#help').hidden = true; if (!dlg.hidden) dismissDialog(); closePopover(); if (ui.form) closeForm(); $('#sel-btn').hidden = true; return; }
+  if (k === 'Escape') {
+    $('#help').hidden = true; $('#sel-btn').hidden = true;
+    if (!dlg.hidden) dismissDialog();
+    else if (formDirty()) { if (!e.repeat) cancelForm(); } // unsent words go only after a question
+    else { closePopover(); if (ui.form) closeForm(); }
+    return;
+  }
   if (k === '?') { $('#help').hidden = !$('#help').hidden; return; }
   if (!stageEl.hidden) return; // the stage is up: no comment is on screen to move to or decide on
   if (k === 'j') return move(1);

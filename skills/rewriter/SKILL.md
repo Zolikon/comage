@@ -318,10 +318,12 @@ The severity pills there are the only ones: each shows how many comments of its 
 clicking it filters the list to that kind.
 To comment, select text, or use the `+` beside a block, or "General comment". Every comment form has a
 `⤢` button that opens it into a large editor for a longer text; `Esc` or `⤡` there goes back to the small
-form with the text kept, and only **Cancel** discards (it asks first).
+form with the text kept. Unsent text is never dropped silently: **Cancel** and `Esc` ask first, and the
+header buttons do nothing but say "Save or cancel your comment first" while a form holds some.
 The header has three buttons, and while the author has the round it shows what comes next: the button
 that is the next step is highlighted, and a line under the header says where the round stands ("Now: 2
-item(s) waiting for Claude. Next: send them."). Items waiting for Claude are the author's own comments you
+item(s) waiting for Claude. Next: send them."). Reviewer comments set aside with **Ignore for now** are
+not counted as needing a decision; the line only mentions them. Items waiting for Claude are the author's own comments you
 have not answered and reviewer comments they approved or declined.
 **Send to Claude** shows the number of those items ("Send 2 to Claude") and opens a dialog with a note
 for the round; it is off while there are none, so a request that is not about a passage is made as a

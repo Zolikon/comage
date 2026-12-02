@@ -1,7 +1,7 @@
 // What the header of an open round says and offers (lib/flow.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pendingCounts, approveBlock, flowOf } from '../lib/flow.mjs';
+import { pendingCounts, approveBlock, flowOf, needsDecision, ignoredForNow, HINT_FILTERS } from '../lib/flow.mjs';
 
 const mine = (extra = {}) => ({ author: 'user', status: 'open', decision: null, thread: [], ...extra });
 const theirs = (extra = {}) => ({ author: 'ai', status: 'open', decision: null, thread: [], ...extra });
@@ -10,13 +10,13 @@ const open = (...comments) => ({ rounds: [{ n: 1, status: 'open' }], comments })
 const text = (f) => f.hint.map((p) => p.text).join('');
 
 test('what waits for Claude, and what waits for the author', () => {
-  assert.deepEqual(pendingCounts([]), { toFix: 0, undecided: 0 });
-  assert.deepEqual(pendingCounts([mine(), mine(answered), mine({ status: 'resolved' })]), { toFix: 1, undecided: 0 });
+  assert.deepEqual(pendingCounts([]), { toFix: 0, undecided: 0, ignored: 0 });
+  assert.deepEqual(pendingCounts([mine(), mine(answered), mine({ status: 'resolved' })]), { toFix: 1, undecided: 0, ignored: 0 });
   assert.deepEqual(pendingCounts([
     theirs(), theirs({ decision: { type: 'ignore' } }),
     theirs({ decision: { type: 'approve' } }), theirs({ decision: { type: 'decline' } }),
     theirs({ decision: { type: 'approve' }, status: 'resolved' }), theirs({ status: 'addressed' }),
-  ]), { toFix: 2, undecided: 2 });
+  ]), { toFix: 2, undecided: 1, ignored: 1 }); // set aside is not waiting for a decision this round
 });
 
 test('no flow unless the author has the round', () => {
@@ -40,7 +40,7 @@ test('items waiting for Claude: send is next, approval is blocked', () => {
 });
 
 test('only undecided reviewer comments: deciding is next, no button is highlighted', () => {
-  const review = open(theirs(), theirs({ decision: { type: 'ignore' } }));
+  const review = open(theirs(), theirs(), theirs({ decision: { type: 'ignore' } }));
   const f = flowOf(review);
   assert.equal(f.primary, null);
   assert.deepEqual(f.send, { label: 'Send to Claude', disabled: true, title: 'Nothing to send yet' });
@@ -48,6 +48,34 @@ test('only undecided reviewer comments: deciding is next, no button is highlight
   assert.equal(approveBlock(review), '');
   assert.equal(text(f), 'Now: 2 reviewer comment(s) need your decision. Next: approve or decline each, then send to Claude.');
   assert.equal(f.hint.find((p) => p.filter).text, '2 reviewer comment(s) need your decision.');
+});
+
+// "Ignore for now" means: not this round. The header must not ask for a decision the author already put off.
+test('reviewer comments set aside for now ask for nothing: approval is next, and the line says they are there', () => {
+  const f = flowOf(open(theirs({ decision: { type: 'ignore' } }), theirs({ decision: { type: 'ignore' } })));
+  assert.equal(f.primary, 'approve');
+  assert.equal(f.send.disabled, true);
+  assert.equal(text(f), 'Now: nothing is waiting for Claude. Next: approve the document as it is now, or comment on the text to ask for changes. 2 reviewer comment(s) set aside for now.');
+  assert.deepEqual(f.hint.find((p) => p.filter), { text: '2 reviewer comment(s) set aside for now.', filter: 'ignored' });
+  assert.equal([f.undecided, f.ignored].join(), '0,2');
+});
+
+test('a link in the line shows exactly the comments the line counts', () => {
+  const lists = [
+    [theirs(), theirs({ decision: { type: 'ignore' } }), mine()],
+    [theirs(), theirs(), theirs({ decision: { type: 'ignore' } }), theirs({ status: 'resolved' }), theirs({ status: 'addressed' })],
+    [theirs({ decision: { type: 'ignore' } }), mine(answered), theirs({ decision: { type: 'ignore' }, status: 'resolved' })],
+  ];
+  let links = 0;
+  for (const comments of lists) {
+    for (const part of flowOf(open(...comments)).hint.filter((p) => p.filter)) {
+      links++;
+      assert.equal(comments.filter(HINT_FILTERS[part.filter]).length, Number(/^\d+/.exec(part.text)[0]), part.text);
+    }
+  }
+  assert.equal(links, 3);
+  assert.equal(needsDecision(mine()), false);
+  assert.equal(ignoredForNow(theirs({ decision: { type: 'ignore' }, status: 'resolved' })), false);
 });
 
 test('nothing pending: approval is next', () => {

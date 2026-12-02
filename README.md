@@ -131,7 +131,8 @@ some. Each approval can be undone on its card.
 
 A comment of your own can be edited (**Edit** on its card, or `e`) and deleted until Claude has answered
 it. Every comment form opens into a large editor (the `⤢` button) for a longer text; `Esc` there goes
-back to the small form with the text kept.
+back to the small form with the text kept. Nothing you typed is dropped silently: cancelling a form with
+unsent text asks first, and the round buttons wait until you have saved or cancelled it.
 
 While a round is with Claude, the page shows neither the document nor its comments: both are out of date
 by then. In their place an animation says that work is going on, and for an AI review it shows every

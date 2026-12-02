@@ -80,13 +80,13 @@ function status(dir, session) {
     `Comments: ${by((c) => c.status === 'open')} open, ${by((c) => c.status === 'addressed')} addressed, ${by((c) => c.status === 'resolved')} resolved`,
     `Unresolved by severity: ${sev}`,
     `Needs Claude: ${p.needsAction.length}${p.needsAction.length ? ` (${p.needsAction.map((x) => `${x.id}:${x.why.join('+')}`).join(', ')})` : ''}`,
-    ...(p.held ? [`Held for the author: ${p.held} (waits for their next "Submit round")`] : []),
+    ...(p.held ? [`Held for the author: ${p.held} (waits for their next "Send to Claude")`] : []),
     ...(p.notActedOn ? [`Left as they were: ${p.notActedOn} item(s) not acted on.`] : []),
     p.otherSession ? `Another Claude session (${p.otherSession}) is working on this round. Next: nothing here, leave the round and the document to it. Only if that session is gone: \`claim\`, then carry on.` : {
       preparing: !p.request ? 'Next: Claude runs `publish` to hand the document to the author.'
         : review ? `${asked} Next: Claude runs the reviewers, posts their findings with \`add\`, then \`publish\`.`
           : `${asked} Next: Claude acts on the items above, replies, then \`publish\`.`,
-      open: 'Next: author reviews in the UI and presses "Submit round", "AI review" or "Approve".',
+      open: 'Next: author reviews in the UI and presses "Send to Claude", "AI review" or "Approve document".',
       submitted: `${asked} Next: Claude runs \`next\`, then \`pending\`.`,
       approved: 'Next: nothing. The author approved this version; the review is closed and its state is being removed. A document that has to change after all gets a new review (`init`).',
     }[r.status],
@@ -169,7 +169,8 @@ async function main() {
     case 'pending': out(m.pending(dir, { session })); break;
     case 'next': out(m.nextRound(dir, { session })); break;
     case 'claim': out(m.claim(dir, { session })); break;
-    // The author's approval, given in chat: same as the UI's "Approve" button.
+    // The author's approval, given in chat: same as the UI's "Approve document" button, except that it is
+    // not held back by items still waiting for Claude: here the author said so in words.
     // The review is then over and its state goes. A running UI server does that itself, once it has told
     // its tabs; with none running it is done here, after the same pause, so that a `wait` in another
     // session reads the approval first.

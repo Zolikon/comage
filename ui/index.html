@@ -69,12 +69,14 @@
       <tr><td><kbd>y</kbd></td><td>Copy suggestion</td></tr>
       <tr><td><kbd>c</kbd></td><td>Comment on selected text</td></tr>
       <tr><td><kbd>e</kbd></td><td>Edit your comment (until Claude has answered it)</td></tr>
-      <tr><td><kbd>Esc</kbd></td><td>Close popover / form</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Close popover / form; in the large editor, back to the small form (the text is kept)</td></tr>
     </table>
     <p class="muted">Every action autosaves. The line under the header says what comes next, and the button for it is highlighted. A round ends in one of three ways:<br><b>Send to Claude</b> hands your comments and decisions to Claude to fix. It is off while there is nothing to send.<br><b>AI review</b> has the reviewers you pick read the document; your pending items wait.<br><b>Approve document</b> makes this version final and closes the review, and this tab with it. It is off while anything waits for Claude: send that first, or delete it. Reviewer comments you have not decided on are left as they are.<br>While Claude or the reviewers are at work, the document and its comments make way for a "working" view; they come back with the next round. Earlier rounds stay available in the round list.</p>
   </div>
 </div>
 <div id="submit-dlg" hidden></div>
+<!-- The large editor: a comment form opened up, for a longer text. -->
+<div id="editor" hidden></div>
 <div id="ask" hidden></div>
 <script type="module" src="/ui/app.js"></script>
 </body>

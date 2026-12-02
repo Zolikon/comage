@@ -330,6 +330,7 @@ function render() {
     if (ui.form) { if (ui.form.kind === 'new') closePopover(); ui.form = null; }
     $('#sel-btn').hidden = true;
   }
+  if (!ui.form?.big) hideBig(); // the large editor never outlives its form
   if (stage) closePopover(); // a comment card left open would float over the stage
   $('#new-general').disabled = readOnly();
 
@@ -590,13 +591,13 @@ function renderCard(c, where) {
   return card;
 }
 
-// What the button that sends a comment form reads, by the form's kind.
+// What a comment form reads, by its kind: the button that sends it, and its empty text box.
 const SEND_LABEL = { approve: 'Approve', new: 'Add comment', edit: 'Save' };
+const PLACEHOLDER = { approve: 'Approve, with a note for Claude…', new: 'Your comment for Claude…', edit: 'Your comment for Claude…' };
 
 function formEl(where) {
   const f = ui.form;
-  const placeholder = { approve: 'Approve, with a note for Claude…', new: 'Your comment for Claude…', edit: 'Your comment for Claude…' }[f.kind];
-  const ta = h('textarea', { placeholder, 'data-where': where });
+  const ta = h('textarea', { placeholder: PLACEHOLDER[f.kind], 'data-where': where });
   ta.value = f.text || '';
   ta.addEventListener('input', () => { f.text = ta.value; });
   ta.addEventListener('keydown', (e) => {
@@ -606,12 +607,80 @@ function formEl(where) {
   const label = SEND_LABEL[f.kind];
   return h('div', { class: 'form' }, ta, h('div', { class: 'row' },
     h('span', { class: 'muted', style: 'margin-right:auto;font-size:12px' }, '⌘↵ to send'),
+    h('button', { class: 'small ghost', title: 'Larger editor', 'aria-label': 'Larger editor', onclick: openBig }, '⤢'),
     h('button', { class: 'small', onclick: closeForm }, 'Cancel'),
     h('button', { class: 'small primary', onclick: sendForm }, label)));
 }
 
+// ---------- the large editor ----------
+// Any comment form can be opened up into an overlay with room for a longer text, and put back. The form
+// stays what it is (ui.form, with `big` set); only where it is typed in changes. The overlay is built once
+// and then left alone: the page refreshes behind it, and a text box that was rebuilt would lose its cursor.
+// Nothing typed goes by accident: Escape and the backdrop put the text back into the small form, and only
+// Cancel throws it away, after asking.
+const editorEl = $('#editor');
+const BIG_HEAD = { new: 'New comment', edit: 'Edit comment', approve: 'Approve with a note' };
+const anchorText = (a) => (a.kind === 'article' ? 'Whole document' : (a.kind === 'element' ? `[${a.tag}] ${a.quote || a.key}` : a.quote));
+
+function hideBig() {
+  if (ui.form) ui.form.big = false;
+  if (editorEl.hidden) return;
+  editorEl.hidden = true;
+  editorEl.replaceChildren();
+}
+
+function openBig() {
+  const f = ui.form;
+  if (!f || readOnly()) return;
+  const c = f.id ? byId(f.id) : null;
+  const quote = anchorText(f.kind === 'new' ? f.anchor : c.anchor);
+  const ta = h('textarea', { placeholder: PLACEHOLDER[f.kind], 'aria-label': BIG_HEAD[f.kind] });
+  ta.value = f.text || '';
+  ta.addEventListener('input', () => { f.text = ta.value; });
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendForm(); }
+  }); // Escape: see the keyboard handler, which answers it wherever the focus is
+  f.big = true;
+  editorEl.replaceChildren(h('div', { class: 'help-card editor-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': BIG_HEAD[f.kind] },
+    h('div', { class: 'card-head' }, h('span', { class: 'pill sev sev-USER' }, BIG_HEAD[f.kind])),
+    h('div', { class: 'quote', title: quote }, quote),
+    // A note on a reviewer's comment is written with that comment in view.
+    f.kind === 'approve' ? h('div', { class: 'body about', html: inline(c.body) }) : null,
+    ta,
+    h('div', { class: 'row' },
+      h('span', { class: 'muted' }, '⌘↵ to send · Esc for the small form'),
+      h('button', { class: 'ghost', title: 'Back to the small form (Esc)', 'aria-label': 'Back to the small form', onclick: () => closeBig({ keepForm: true }) }, '⤡'),
+      h('button', { onclick: cancelBig }, 'Cancel'),
+      h('button', { class: 'primary', onclick: sendForm }, SEND_LABEL[f.kind]))));
+  editorEl.hidden = false;
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+// keepForm: back to the small form, which then shows what was typed here. Without it the form goes too.
+function closeBig({ keepForm = false } = {}) {
+  if (!keepForm) { closeForm(); return; }
+  hideBig();
+  renderSidebar(); renderPopover(); restoreFocus();
+}
+
+async function cancelBig() {
+  const f = ui.form;
+  if (!f) { hideBig(); return; }
+  const text = (f.text || '').trim();
+  const changed = f.kind === 'edit' ? text !== (f.orig || '').trim() : Boolean(text);
+  if (changed && !(await ask('Discard what you wrote?', { ok: 'Discard', cancel: 'Keep editing', danger: true }))) {
+    editorEl.querySelector('textarea')?.focus();
+    return;
+  }
+  if (ui.form === f) closeForm(); // unless it went meanwhile, with the round
+}
+// Close on a click that both starts and ends on the backdrop: a text selection dragged out of the card must not.
+let pressedEditorBackdrop = false;
+editorEl.addEventListener('mousedown', (e) => { pressedEditorBackdrop = e.target === editorEl; });
+editorEl.addEventListener('click', (e) => { if (e.target === editorEl && pressedEditorBackdrop) closeBig({ keepForm: true }); });
+
 function restoreFocus() {
-  if (!ui.form || !ui.form.focus) return;
+  if (!ui.form || !ui.form.focus || ui.form.big) return; // the large editor has the focus, and keeps it
   const where = ui.form.focus;
   const ta = document.querySelector(`textarea[data-where="${where}"]`) || document.querySelector('#popover textarea, #cards textarea');
   if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
@@ -628,6 +697,7 @@ function openForm(id, kind) {
 function closeForm() {
   const wasNew = ui.form?.kind === 'new';
   ui.form = null;
+  hideBig();
   if (wasNew) closePopover();
   renderSidebar(); renderPopover();
 }
@@ -656,6 +726,8 @@ async function sendForm() {
     toast(e.message, true); // keep the form and what was typed
     return;
   }
+  hideBig();
+  ui.lastKey = null; // draw again even if nothing changed (an edit saved as it was): the form has to go
   await load();
 }
 
@@ -738,7 +810,7 @@ function openPopover(ids, anchorEl) {
 function closePopover() {
   const pop = $('#popover');
   pop.hidden = true; pop.dataset.ids = ''; popAnchorEl = null;
-  if (ui.form?.kind === 'new') ui.form = null;
+  if (ui.form?.kind === 'new') { ui.form = null; hideBig(); }
 }
 function renderPopover() {
   const pop = $('#popover');
@@ -830,7 +902,7 @@ docEl.addEventListener('mouseover', (e) => {
 wrapEl.addEventListener('mouseleave', () => { plusBtn.style.opacity = 0; ui.hoverBlock = null; });
 
 document.addEventListener('mouseup', (e) => {
-  if (e.target.closest('#sel-btn, #popover, #sidebar, header')) return;
+  if (e.target.closest('#sel-btn, #popover, #sidebar, header, #editor')) return;
   setTimeout(() => {
     const btn = $('#sel-btn');
     const a = readOnly() ? null : selectionAnchor();
@@ -859,7 +931,7 @@ docEl.addEventListener('click', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('#popover, .bubble, #doc [data-ids], #sel-btn, .rw-plus') && !$('#popover').hidden) {
+  if (!e.target.closest('#popover, .bubble, #doc [data-ids], #sel-btn, .rw-plus, #editor') && !$('#popover').hidden) {
     if (!(ui.form && ui.form.focus === 'pop' && ui.form.text)) { closePopover(); if (ui.form?.focus === 'pop') ui.form = null; }
   }
 });
@@ -1305,6 +1377,12 @@ document.addEventListener('keydown', (e) => {
       const btns = [...askEl.querySelectorAll('button')];
       btns[(btns.indexOf(document.activeElement) + 1) % btns.length].focus();
     }
+    return;
+  }
+  // The large editor is open: Escape puts the text back into the small form, wherever the focus is, and
+  // no shortcut reaches the page behind it.
+  if (ui.form?.big) {
+    if (e.key === 'Escape') { e.preventDefault(); closeBig({ keepForm: true }); }
     return;
   }
   if (e.target.closest('textarea, input, select') || e.metaKey || e.ctrlKey || e.altKey) {

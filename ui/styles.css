@@ -199,6 +199,16 @@ body.dragging, body.dragging .pop-drag { cursor: grabbing; user-select: none; }
 .ask-card .row { display: flex; gap: 8px; justify-content: flex-end; }
 button.danger { background: var(--blocker); border-color: var(--blocker); color: #fff; }
 
+/* the large editor: a comment form opened up. Above the dialogs, below a question (ask). */
+#editor { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 80; }
+.editor-card { width: min(900px, calc(100vw - 24px)); height: min(70vh, 720px); max-height: calc(100vh - 24px); display: flex; flex-direction: column; gap: 8px; }
+.editor-card .card-head, .editor-card .quote { margin: 0; flex-shrink: 0; }
+.editor-card .quote { cursor: default; }
+.editor-card .about { flex-shrink: 0; max-height: 20%; overflow-y: auto; font-size: 14px; }
+.editor-card textarea { flex: 1; min-height: 0; resize: none; font-size: 16px; line-height: 1.5; padding: 10px 12px; }
+.editor-card .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-shrink: 0; }
+.editor-card .row .muted { margin-right: auto; font-size: 12px; }
+
 /* submit dialog */
 #submit-dlg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 70; }
 .submit-card { width: 520px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }

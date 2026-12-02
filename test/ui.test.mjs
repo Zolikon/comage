@@ -65,3 +65,13 @@ test('an own comment can be edited from its card', () => {
   assert.match(app, /api\('PUT', `\/api\/comments\/\$\{f\.id\}`/);
   assert.match(readFileSync(join(UI, 'index.html'), 'utf8'), /<kbd>e<\/kbd>/);
 });
+
+test('the large editor is an in-page overlay the other click handlers leave alone', () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(html, /<div id="editor" hidden><\/div>/);
+  assert.match(app, /function openBig\(/);
+  // Clicks and selections inside it must not close the popover behind it or drop the form.
+  assert.match(app, /closest\('#sel-btn, #popover, #sidebar, header, #editor'\)/);
+  assert.match(app, /closest\('#popover, \.bubble, #doc \[data-ids\], #sel-btn, \.rw-plus, #editor'\)/);
+});

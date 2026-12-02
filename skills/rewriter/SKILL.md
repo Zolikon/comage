@@ -7,8 +7,8 @@ description: Use whenever a markdown document needs the user's review - right af
 
 Local PR-style review loop for one markdown document. The author reads it in a browser UI, comments,
 and decides on reviewer comments. Every round ends in one of three ways, and the author picks which:
-**Submit round** (you act on the author's comments and decisions), **AI review** (reviewers run as
-subagents and post findings; nothing is fixed in that round) or **Approve** (the document is final as it
+**Send to Claude** (you act on the author's comments and decisions), **AI review** (reviewers run as
+subagents and post findings; nothing is fixed in that round) or **Approve document** (the document is final as it
 stands: the review is closed, its UI stops and its state is removed). The state of every review in
 progress lives in `<project root>/.rewriter/` (the root is the git repository the document is in; without
 one, the document's own folder). Never edit those files by hand: always go through the CLI. The folder
@@ -34,7 +34,7 @@ found`, run `node "${CLAUDE_PLUGIN_ROOT}/rewriter.mjs" <command> <doc> …` inst
 | `claim <doc>` | take over a round that another Claude session started and left unfinished |
 | `publish <doc>` | snapshot the document, hand the round to the author |
 | `wait <doc>` | block until the author ends the round (any of the three buttons), then print `pending`; prints `{ "roundStatus": "gone" }` if there is no review (any more) |
-| `approve <doc>` | approve for the author, as the UI's **Approve** button does: the review is closed, its UI stops and its state is removed (`--note`) |
+| `approve <doc>` | approve for the author, as the UI's **Approve document** button does: the review is closed, its UI stops and its state is removed (`--note`) |
 | `status <doc>` | short summary + what happens next |
 | `reviewers <doc>` | JSON: every reviewer available; `source` says where it is kept, `suggested` = in the default panel for this document |
 | `request-review <doc> --file -` | ask for an AI review for the author, as the UI's **AI review** button does; the panel is a JSON array on stdin (also `--reviewer NAME`…, `--note`) |
@@ -63,9 +63,9 @@ in this turn. Don't ask "shall I open it in ReWriter?": open it.
    `wait` printed first, then go to "Next round" (or to "Approved", if it says `approved` or `gone`)
    without waiting to be told. If you can't run it in the background, ask the user to tell you when
    they have pressed a button.
-6. Tell the user in one or two lines: the document is open in the browser; comment and press **Submit
-   round** to have you fix things, press **AI review** to have reviewers read it first, or press
-   **Approve** when it is good as it stands.
+6. Tell the user in one or two lines: the document is open in the browser; comment and press **Send to
+   Claude** to have you fix things, press **AI review** to have reviewers read it first, or press
+   **Approve document** when it is good as it stands.
 
 ## Reviewers asked for in chat
 
@@ -98,7 +98,7 @@ never in chat. Do what the **AI review** button does:
    `init`: that would start the finished review over.
 2. `next <doc>`, then `pending <doc>`. `request.mode` says which of the two the author chose. If `next`
    fails with "picked up by another Claude session", that session got there first: stop the same way.
-3. **`fix`** (Submit round): read `request.note` first, it is the author's instruction for this round.
+3. **`fix`** (Send to Claude): read `request.note` first, it is the author's instruction for this round.
    Then act on each `needsAction` item; its `why` says what it needs:
    - `approved`: apply the fix to the document (follow the author's note if there is one). Reply with
      `fixed` and one line on what changed. If the quoted text changed, pass the new text as `quote` so the
@@ -114,7 +114,7 @@ never in chat. Do what the **AI review** button does:
    with **Ignore for now**: leave them alone and don't re-post them.
    Post no new comments of your own.
 4. **`review`** (AI review): don't edit the document and don't reply to anything. `held` counts the
-   author's pending items; they wait for the author's next **Submit round**. Run the AI review (below)
+   author's pending items; they wait for the author's next **Send to Claude**. Run the AI review (below)
    with exactly `request.reviewers`. `request.note` is addressed to the reviewers.
 5. `publish <doc>`. The running UI refreshes by itself. If you're not sure the server is still up, run
    `serve <doc>` again: it reuses a running one, and a restarted one comes back on the same URL.
@@ -122,7 +122,7 @@ never in chat. Do what the **AI review** button does:
 7. Report in chat. After `fix`: fixed N, accepted N, challenged N (with ids). After `review`: N new
    comments and by which reviewers, plus the author's shortlist (below).
 
-## Approved (the author pressed Approve)
+## Approved (the author pressed Approve document)
 
 The author accepted the document as it stands. What `wait` printed shows `roundStatus: "approved"` and
 `request.mode: "approve"`; `request.note` is what they wrote, if anything. The review is over: its UI
@@ -145,7 +145,9 @@ approved, and do nothing further until they answer.
   `approve <doc>`, with their words as `--note` if they said more than that. It needs an `open` round: if
   the round is `preparing` and yours, `publish` first; if it is `submitted`, run `next` and `publish`
   first, acting on nothing. Then the same three points apply. A `wait` you started earlier exits at this
-  point, because `approve` ended the round: that is this same approval, not a second one.
+  point, because `approve` ended the round: that is this same approval, not a second one. Unlike the UI's
+  button, `approve` is not held back by items still waiting for you: the author said so in words. If
+  `pending` shows `needsAction` items beforehand, say in one line how many will be left as they are.
 - **An approved document has to change after all:** nothing of the old review is left, comments included.
   Make the change the author asked for; if it then needs their review, that is a new review from round 1
   ("Start a review").
@@ -314,12 +316,26 @@ Highlights and margin bubbles are coloured by severity (author comments are purp
 the comment. The sidebar has filters (severity, reviewer, status; resolved comments are hidden by default).
 The severity pills there are the only ones: each shows how many comments of its kind are unresolved, and
 clicking it filters the list to that kind.
-To comment, select text, or use the `+` beside a block, or "General comment". The header has three buttons.
-**Approve** asks for confirmation, warns when open items will not be acted on, then closes the review:
+To comment, select text, or use the `+` beside a block, or "General comment". Every comment form has a
+`⤢` button that opens it into a large editor for a longer text; `Esc` or `⤡` there goes back to the small
+form with the text kept. Unsent text is never dropped silently: **Cancel** and `Esc` ask first, and the
+header buttons do nothing but say "Save or cancel your comment first" while a form holds some.
+The header has three buttons, and while the author has the round it shows what comes next: the button
+that is the next step is highlighted, and a line under the header says where the round stands ("Now: 2
+item(s) waiting for Claude. Next: send them."). Reviewer comments set aside with **Ignore for now** are
+not counted as needing a decision; the line only mentions them. Items waiting for Claude are the author's own comments you
+have not answered and reviewer comments they approved or declined.
+**Send to Claude** shows the number of those items ("Send 2 to Claude") and opens a dialog with a note
+for the round; it is off while there are none, so a request that is not about a passage is made as a
+general comment.
+**Approve document** is off while anything waits for Claude: the author sends it first, or deletes the
+comment or undoes the decision. Otherwise its dialog spells out what an approval means (the document
+exactly as it is on screen, no further changes, no comment acted on, including the reviewer comments
+without a decision, which it counts), and on confirmation closes the review:
 the page says "Approved" and its tab closes by itself. Where the browser doesn't let a page close its
 tab, the page stays, read-only, and says it can be closed; it no longer updates, because its server has
 stopped.
-**Submit round** opens a dialog with the count of items for Claude and a note. **AI review** opens a
+**AI review** opens a
 dialog with three parts. The panel lists the reviewers that will run, each with its model; the last panel
 used on this document is preloaded, or the project's default panel on the first AI review. The library
 lists who exists, grouped as this document's, this project's, the author's own ("Yours") and the starters,
@@ -330,13 +346,15 @@ starts a new one from it. **Import** and **Export** beside the project's and the
 or download a `reviewers.json` for sharing, and **?** explains how a review runs.
 Questions the UI asks (delete a comment, remove a reviewer, close a dialog with unsaved work) are shown in
 the page, with buttons.
-The author can delete an own comment until Claude has answered it. While a round is with you (`submitted`
+**Approve all**, above the comment list, approves in one go every reviewer comment in the list that has
+no decision yet (it asks first, and follows the filters); for you those are ordinary `approved` items.
+The author can edit (**Edit**, or `e`) and delete an own comment until Claude has answered it. While a round is with you (`submitted`
 or `preparing`) the UI is locked, and the document and its comments make way for an animated "working"
 view: by then they are out of date. It names the reviewers of an AI review and tells the author to tell
 you to continue if you have not picked the round up. The document comes back when you `publish`, so
 publish as soon as the round is done. Earlier rounds can be viewed read-only.
 Keys: `j/k` move, `a/A` approve (with comment), `d` decline, `i` ignore for now, `u` undo,
-`r` resolve/reopen, `y` copy suggestion, `c` comment on selection, `?` help.
+`r` resolve/reopen, `y` copy suggestion, `c` comment on selection, `e` edit own comment, `?` help.
 **Ignore for now** sets a reviewer comment aside for this round: it stays open, leaves the default list,
 needs nothing from you, and the author is asked about it again next round. To dismiss a comment for good
 the author resolves it.

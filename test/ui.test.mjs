@@ -46,3 +46,54 @@ test('the stage is built without anything from outside, and stands still for tho
     assert.doesNotMatch(text, /(?:src|href)=["']https?:|url\(\s*["']?https?:|@import|from ['"]https?:/, `${f} loads nothing from the network`);
   }
 });
+
+// While the author has the round, the header says what comes next (lib/flow.mjs).
+test('the header is drawn from lib/flow.mjs, under its new names', () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(app, /from '\/lib\/flow\.mjs'/);
+  assert.match(html, /<div id="banner" hidden><\/div>\s*<div id="flow" hidden><\/div>/);
+  assert.match(html, /<button id="submit-btn"[^>]*>Send to Claude<\/button>/);
+  assert.match(html, /<button id="approve-btn"[^>]*>Approve document<\/button>/);
+  assert.doesNotMatch(html, /id="(submit|approve)-btn" class=/); // the highlight is set by the flow, not fixed
+  for (const text of [html, app]) assert.doesNotMatch(text, /Submit round/);
+  assert.doesNotMatch(app, /function pendingCounts/); // one place counts: lib/flow.mjs
+});
+
+test('an own comment can be edited from its card', () => {
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(app, /api\('PUT', `\/api\/comments\/\$\{f\.id\}`/);
+  assert.match(readFileSync(join(UI, 'index.html'), 'utf8'), /<kbd>e<\/kbd>/);
+});
+
+test('the large editor is an in-page overlay the other click handlers leave alone', () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(html, /<div id="editor" hidden><\/div>/);
+  assert.match(app, /function openBig\(/);
+  // Clicks and selections inside it must not close the popover behind it or drop the form.
+  assert.match(app, /closest\('#sel-btn, #popover, #sidebar, header, #editor'\)/);
+  assert.match(app, /closest\('#popover, \.bubble, #doc \[data-ids\], #sel-btn, \.rw-plus, #editor, #ask'\)/); // nor a question asked over it
+});
+
+test('approving the document says what it means, and many comments can be approved at once', () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(html, /<button id="approve-all"[^>]*hidden/);
+  assert.match(app, /api\('POST', '\/api\/comments\/approve'/);
+  // The approval dialog spells out the three things an approval means.
+  assert.match(app, /exactly as you see it now/);
+  assert.match(app, /Claude makes no further changes/);
+  assert.match(app, /No comment is acted on/);
+});
+
+// Typed words are never thrown away without the author having said so.
+test('nothing clears a comment form behind the author\'s back', () => {
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.doesNotMatch(app, /^\s*closePopover\(\); ui\.form = null;/m); // dialogs and the round list go through holdForm / closeForm
+  for (const opener of ['openSubmitDialog', 'openApproveDialog', 'openReviewDialog', 'openForm', 'newComment']) {
+    const body = app.slice(app.indexOf(`function ${opener}(`)).split('\n}\n')[0];
+    assert.match(body, /holdForm\(\)/, `${opener} asks holdForm first`);
+  }
+  assert.doesNotMatch(app, /onclick: closeForm \}, 'Cancel'\)/); // Cancel asks when there are unsent words
+});

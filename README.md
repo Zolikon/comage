@@ -13,8 +13,8 @@ describing where they are, and hoping the fix landed in the right place. ReWrite
 
 - **Comment where the problem is.** Select any passage in the browser and leave a note. No quoting, no
   "third paragraph of section 2".
-- **An answer on every comment.** Submit the round and Claude fixes the document, replies in each thread
-  and hands back the new version. Round after round, until it is right.
+- **An answer on every comment.** Send your comments to Claude and it fixes the document, replies in each
+  thread and hands back the new version. Round after round, until it is right.
 - **A review panel on demand.** Architect, Scope Skeptic, Test Engineer, or any role you can describe. Each reviewer is a subagent of its own, on the model you pick, and they all run in parallel.
 - **Reviewers that check instead of guessing.** They read your code and search the web to verify what the
   document claims. They cannot edit files or run commands.
@@ -22,7 +22,7 @@ describing where they are, and hoping the fix landed in the right place. ReWrite
   to `NITPICK` and often with replacement text ready to use. Approve or decline each one. Claude fixes
   only what you approved.
 - **It opens itself.** Claude starts a review right after it writes a spec, plan or article draft. Press
-  **Approve** when the document is good and Claude goes on with the work.
+  **Approve document** when the document is good and Claude goes on with the work.
 - **Your team's reviewers, in git.** Keep a reviewer library in the project and everyone gets the same
   panel. Keep another one for yourself, in every project.
 - **Nothing to set up.** A local browser UI, Node 22, no `npm install`, no account. Two commands to
@@ -84,9 +84,9 @@ Requires Node 22. There is nothing to `npm install`.
 flowchart TD
     generate[Claude Code generates a spec for you to review] -->|starts ReWriter| review[ReWriter offers the document for review]
     review --> decision{You take a look, review comments if any from previous rounds}
-    decision --> |Approve| approve[Claude Code sees the document as approved and moves forward with it]
+    decision --> |Approve document| approve[Claude Code sees the document as approved and moves forward with it]
     decision --> |Comment| review_state[Add your own comments as you see fit or react to existing comments]
-    review_state --> fix[Submit the change requests, Claude Code will get your comments and make the changes]
+    review_state --> fix[Send to Claude: Claude Code gets your comments and makes the changes]
     fix --> |Sends back fix for another round|review
     decision --> |Ask for expert review| compose_panel[You compose and panel of experts, from predifined ones or create new ones]
     compose_panel --> |Trigger review| expert_review_composer[Hand over the AI review request to Claude Code with the expert panel]
@@ -110,16 +110,29 @@ You rarely need to type that. Claude opens ReWriter on its own after it writes a
 draft for you, or when you ask for a review ("review docs/specs/auth.md", "review it with a DBA and a
 security reviewer").
 
-Each round ends with one of three buttons:
+Each round ends with one of three buttons. The header highlights the one that is the next step, and a
+line under it says where the round stands ("Now: 2 item(s) waiting for Claude. Next: send them."):
 
-- **Submit round**: Claude acts on your comments and on your decisions about reviewer comments.
+- **Send to Claude**: Claude acts on your comments and on your decisions about reviewer comments. The
+  button shows how many items there are, and is off while there is nothing to send.
 - **AI review**: the reviewers you pick, each on the model you pick, read the document and post their
-  findings. Nothing is fixed in that round; your own pending items wait for your next **Submit round**.
-- **Approve**: the document is final as it stands. The review is closed, its server stops, its browser tab
-  closes (where the browser lets a page close its own tab; otherwise the page says it can be closed), and
-  Claude goes on with what the document was for. Anything still open is not acted on (the dialog tells you
-  how much), and the review's state is removed. If the document has to change after all, it gets a new
-  review.
+  findings. Nothing is fixed in that round; your own pending items wait for your next **Send to Claude**.
+- **Approve document**: you accept the document exactly as you see it now. Nothing more is changed, no
+  comment is acted on, and the dialog says so before you confirm. The review is closed, its server stops, its
+  browser tab closes (where the browser lets a page close its own tab; otherwise the page says it can be
+  closed), and Claude goes on with what the document was for. It is off while anything waits for Claude:
+  send that first, or delete the comment or undo the decision. Reviewer comments you have not decided on
+  do not hold it back; they are not acted on (the dialog tells you how many), and the review's state is
+  removed. If the document has to change after all, it gets a new review.
+
+**Approve all**, above the comment list, approves every reviewer comment in the list that has no decision
+yet, after asking. It takes what the list shows: filter by severity or reviewer first to approve only
+some. Each approval can be undone on its card.
+
+A comment of your own can be edited (**Edit** on its card, or `e`) and deleted until Claude has answered
+it. Every comment form opens into a large editor (the `⤢` button) for a longer text; `Esc` there goes
+back to the small form with the text kept. Nothing you typed is dropped silently: cancelling a form with
+unsent text asks first, and the round buttons wait until you have saved or cancelled it.
 
 While a round is with Claude, the page shows neither the document nor its comments: both are out of date
 by then. In their place an animation says that work is going on, and for an AI review it shows every

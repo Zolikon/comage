@@ -34,8 +34,8 @@ test('every command in the skill table exists in the CLI, and the flow uses requ
 
 test('plugin and package versions match', () => {
   const v = (f) => JSON.parse(readFileSync(join(ROOT, f), 'utf8')).version;
-  assert.equal(v('.claude-plugin/plugin.json'), '1.8.0');
-  assert.equal(v('package.json'), '1.8.0');
+  assert.equal(v('.claude-plugin/plugin.json'), '1.9.0');
+  assert.equal(v('package.json'), '1.9.0');
 });
 
 test('the skill is safe for parallel sessions: JSON goes over stdin, and a round held elsewhere is left alone', () => {
@@ -94,4 +94,13 @@ test('reviewers run as the plugin\'s own read-only agent, and the skill fills ev
   const placeholders = [...new Set([...prompt.matchAll(/\{\{[a-zA-Z]+\}\}/g)].map((x) => x[0]))];
   assert.ok(placeholders.length >= 7);
   for (const p of placeholders) assert.ok(skill.includes(p), `the skill does not say how to fill ${p}`);
+});
+
+test('no document or hint still names the old buttons', () => {
+  for (const f of ['README.md', 'skills/rewriter/SKILL.md', 'rewriter.mjs', 'lib/model.mjs', 'ui/index.html', 'ui/app.js']) {
+    const text = readFileSync(join(ROOT, f), 'utf8');
+    assert.doesNotMatch(text, /Submit round/, f);
+    assert.doesNotMatch(text, /\*\*Approve\*\*(?! on)/, f); // the header button is "Approve document"
+  }
+  assert.match(readFileSync(join(ROOT, 'rewriter.mjs'), 'utf8'), /presses "Send to Claude", "AI review" or "Approve document"/);
 });

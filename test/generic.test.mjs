@@ -182,7 +182,7 @@ test('article in a folder still works by directory', () => {
   assert.equal(run('init', dir, '--type', 'article').status, 1);
 });
 
-test('AI review is review only: pending items are held, then come back on Submit round', () => {
+test('AI review is review only: pending items are held, then come back on Send to Claude', () => {
   const spec = join(tmpDocs(), 'spec.md');
   m.init(spec, { type: 'spec' });
   m.addComments(spec, [{ severity: 'MAJOR', body: 'which store?', quote: 'stores widgets' }, { severity: 'MINOR', body: 'say why' }]);
@@ -257,7 +257,7 @@ test('cli: request-review does what the AI review button does', () => {
   assert.equal(early.status, 1);
   assert.match(early.stderr, /needs round 1 to be 'open', but it is 'preparing'/);
   run('publish', spec);
-  assert.match(run('status', spec).stdout, /presses "Submit round", "AI review" or "Approve"/);
+  assert.match(run('status', spec).stdout, /presses "Send to Claude", "AI review" or "Approve document"/);
 
   writeFileSync(file, JSON.stringify([dba, { persona: 'Nobody' }]));
   const bad = run('request-review', spec, '--file', file);

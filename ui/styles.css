@@ -34,6 +34,8 @@ button.approve-doc { background: #15803d; border-color: #15803d; color: #fff; } 
 @media (prefers-color-scheme: dark) { button.approve-doc { background: var(--ok); border-color: var(--ok); color: #0b1220; } }
 button.ghost { background: transparent; }
 button.small { padding: 2px 8px; font-size: 13px; }
+/* A button that is one glyph (expand / collapse the comment editor): large enough to see and to hit. */
+button.icon { font-size: 22px; line-height: 1; padding: 1px 7px 3px; font-weight: 600; }
 select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
 textarea { width: 100%; min-height: 64px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
 kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel-2); }
@@ -61,6 +63,9 @@ header#top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; ali
 .pill.st-open { color: var(--minor); } .pill.st-preparing { color: var(--major); } .pill.st-submitted { color: var(--ok); } .pill.st-approved { color: var(--ok); }
 #banner { padding: 8px 16px; font-size: 14px; background: var(--major-bg); border-bottom: 1px solid var(--line); }
 #banner.info { background: var(--minor-bg); }
+/* What comes next while the author has the round (lib/flow.mjs): quieter than the banner, which it never shares the page with. */
+#flow { padding: 5px 16px; font-size: 13px; color: var(--muted); text-align: right; border-bottom: 1px solid var(--line); background: var(--panel); }
+button.link { border: 0; background: none; padding: 0; color: var(--link); text-decoration: underline; }
 /* What an approval leaves undone: said plainly, on the warning colour, never as small print. */
 .warn { background: var(--major-bg); padding: 8px 10px; border-radius: 6px; }
 .warn strong { font-weight: 700; }
@@ -136,6 +141,8 @@ mark.rw-hl.rw-active { outline: 2px solid currentColor; outline-offset: 1px; box
 .chip.sev-BLOCKER { border-color: var(--blocker); } .chip.sev-BLOCKER:not(.on) { color: var(--blocker); } .chip.sev-BLOCKER.on { background: var(--blocker); }
 .chip.sev-USER { border-color: var(--user); } .chip.sev-USER:not(.on) { color: var(--user); } .chip.sev-USER.on { background: var(--user); }
 .filter-row { display: flex; gap: 6px; } .filter-row select { flex: 1; min-width: 0; }
+.filter-row #new-general { flex: 1; }
+#approve-all { border-color: var(--ok); color: var(--ok); white-space: nowrap; }
 #cards { padding: 10px 12px 80px; display: flex; flex-direction: column; gap: 10px; }
 .empty { color: var(--muted); text-align: center; padding: 30px 10px; }
 
@@ -196,10 +203,24 @@ body.dragging, body.dragging .pop-drag { cursor: grabbing; user-select: none; }
 .ask-card .row { display: flex; gap: 8px; justify-content: flex-end; }
 button.danger { background: var(--blocker); border-color: var(--blocker); color: #fff; }
 
+/* the large editor: a comment form opened up. Above the dialogs, below a question (ask). */
+#editor { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 80; }
+.editor-card { width: min(900px, calc(100vw - 24px)); height: min(70vh, 720px); max-height: calc(100vh - 24px); display: flex; flex-direction: column; gap: 8px; }
+.editor-card .card-head, .editor-card .quote { margin: 0; flex-shrink: 0; }
+.editor-card .quote { cursor: default; }
+.editor-card .about { flex-shrink: 0; max-height: 20%; overflow-y: auto; font-size: 14px; }
+.editor-card textarea { flex: 1; min-height: 0; resize: none; font-size: 16px; line-height: 1.5; padding: 10px 12px; }
+.editor-card .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-shrink: 0; }
+.editor-card .row .muted { margin-right: auto; font-size: 12px; }
+
 /* submit dialog */
 #submit-dlg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 70; }
 .submit-card { width: 520px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .submit-card h3, .submit-card p { margin: 0; }
+/* What an approval means, point by point. */
+.submit-card ul.means { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.submit-card ul.means li { padding: 6px 10px; border-left: 3px solid var(--line); }
+.submit-card ul.means li.warn { border-left-color: var(--major); }
 .submit-card .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 .submit-card input[type="text"] { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
 .submit-card.wide { width: 940px; }

@@ -211,6 +211,54 @@ test('user can delete own comment, not a reviewer comment', () => {
   assert.equal(m.load(dir).comments.length, 1);
 });
 
+test('user can edit own comment until Claude answers it', () => {
+  const { dir, created: [c] } = opened();
+  const u = m.userComment(dir, { anchor: { kind: 'article' }, body: 'mine' });
+  const e = m.editComment(dir, u.id, { body: '  mine, reworded  ' });
+  assert.equal(e.body, 'mine, reworded');
+  assert.deepEqual({ id: e.id, round: e.round, status: e.status, anchor: e.anchor }, { id: u.id, round: u.round, status: u.status, anchor: u.anchor });
+  assert.equal(m.load(dir).comments.find((x) => x.id === u.id).body, 'mine, reworded');
+  assert.throws(() => m.editComment(dir, u.id, { body: '   ' }), /comment body required/);
+  assert.throws(() => m.editComment(dir, u.id, {}), /comment body required/);
+  assert.throws(() => m.editComment(dir, c.id, { body: 'x' }), (err) => err.status === 403); // a reviewer's comment
+  m.submit(dir);
+  assert.throws(() => m.editComment(dir, u.id, { body: 'x' }), (err) => err.status === 409); // round not open
+  m.nextRound(dir);
+  m.reply(dir, u.id, { kind: 'reply', body: 'ok' });
+  m.publish(dir);
+  assert.throws(() => m.editComment(dir, u.id, { body: 'x' }), (err) => err.status === 403); // Claude has answered
+});
+
+test('approveComments approves every undecided reviewer comment it is given, and nothing else', () => {
+  const { dir, created } = opened([
+    { severity: 'MAJOR', body: 'undecided', quote: 'The cat ran' },
+    { severity: 'MINOR', body: 'ignored for now', quote: 'The cat sat' },
+    { severity: 'MINOR', body: 'declined' },
+    { severity: 'NITPICK', body: 'resolved' },
+    { severity: 'NITPICK', body: 'not in the batch' },
+  ]);
+  const [a, b, c, d, e] = created.map((x) => x.id);
+  const u = m.userComment(dir, { anchor: { kind: 'article' }, body: 'mine' });
+  m.setDecision(dir, b, { type: 'ignore' });
+  m.setDecision(dir, c, { type: 'decline' });
+  m.resolve(dir, d);
+  assert.deepEqual(m.approveComments(dir, { ids: [a, b, c, d, u.id] }), { approved: [a, b] });
+  const by = Object.fromEntries(m.load(dir).comments.map((x) => [x.id, x]));
+  assert.deepEqual([by[a].decision.type, by[a].decision.note, by[a].decision.round], ['approve', '', 1]);
+  assert.equal(by[b].decision.type, 'approve'); // set aside is not decided: it goes with the rest
+  assert.equal(by[c].decision.type, 'decline'); // a decision the author made is never turned over
+  assert.equal(by[d].decision, null);
+  assert.equal(by[e].decision, null);
+  assert.equal(by[u.id].decision, null);
+  assert.deepEqual(m.pending(dir).needsAction.map((x) => x.id).sort(), [a, b, c, u.id].sort());
+  assert.throws(() => m.approveComments(dir, { ids: [] }), /ids required/);
+  assert.throws(() => m.approveComments(dir, {}), /ids required/);
+  assert.throws(() => m.approveComments(dir, { ids: [e, 'c99'] }), (err) => err.status === 404);
+  assert.equal(m.load(dir).comments.find((x) => x.id === e).decision, null); // all or nothing
+  m.submit(dir);
+  assert.throws(() => m.approveComments(dir, { ids: [e] }), (err) => err.status === 409);
+});
+
 test('nextRound requires submitted', () => {
   const { dir } = opened();
   assert.throws(() => m.nextRound(dir), (e) => e.status === 409);

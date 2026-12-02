@@ -2,12 +2,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = readFileSync(join(ROOT, 'skills', 'rewriter', 'SKILL.md'), 'utf8');
+// What a person reads: the README, which lists what the plugin has, and one guide for each part of it.
+const GUIDES = ['rewriter', 'reviewers', 'reminder', 'status-line', 'sh'].map((g) => `guide/${g}.md`);
+const DOCS = ['README.md', ...GUIDES];
+const doc = (f) => readFileSync(join(ROOT, f), 'utf8');
 const description = /^description: (.*)$/m.exec(skill)[1];
 
 test('skill description leads with the triggers and stays valid frontmatter', () => {
@@ -34,8 +38,8 @@ test('every command in the skill table exists in the CLI, and the flow uses requ
 
 test('plugin and package versions match', () => {
   const v = (f) => JSON.parse(readFileSync(join(ROOT, f), 'utf8')).version;
-  assert.equal(v('.claude-plugin/plugin.json'), '1.11.0');
-  assert.equal(v('package.json'), '1.11.0');
+  assert.equal(v('.claude-plugin/plugin.json'), '1.12.0');
+  assert.equal(v('package.json'), '1.12.0');
 });
 
 test('the skill is safe for parallel sessions: JSON goes over stdin, and a round held elsewhere is left alone', () => {
@@ -97,7 +101,7 @@ test('reviewers run as the plugin\'s own read-only agent, and the skill fills ev
 });
 
 test('no document or hint still names the old buttons', () => {
-  for (const f of ['README.md', 'skills/rewriter/SKILL.md', 'rewriter.mjs', 'lib/model.mjs', 'ui/index.html', 'ui/app.js']) {
+  for (const f of [...DOCS, 'skills/rewriter/SKILL.md', 'rewriter.mjs', 'lib/model.mjs', 'ui/index.html', 'ui/app.js']) {
     const text = readFileSync(join(ROOT, f), 'utf8');
     assert.doesNotMatch(text, /Submit round/, f);
     assert.doesNotMatch(text, /\*\*Approve\*\*(?! on)/, f); // the header button is "Approve document"
@@ -119,12 +123,37 @@ test('the skill treats a closed UI as "not now": nothing runs, and it is not an 
   assert.match(skill, /`publish` prints `uiClosedAt`/);
 });
 
-test('the README tells the author about Close ReWriter and the new status line', () => {
-  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
-  assert.match(readme, /\*\*Close ReWriter\*\*/);
-  assert.match(readme, /Review in progress: \[ReWriter\] has auth\.md opened \(round 2\) \| \[Close ReWriter\]/);
-  assert.doesNotMatch(readme, /ReWriter · auth\.md http/); // the old footer line
-  assert.match(readme, /`footer\.tsx`/);
+test('the guides tell the author about Close ReWriter and the new status line', () => {
+  assert.match(doc('guide/rewriter.md'), /\*\*Close ReWriter\*\*/);
+  assert.match(doc('guide/status-line.md'), /Review in progress: \[ReWriter\] has auth\.md opened \(round 2\) \| \[Close ReWriter\]/);
+  for (const f of DOCS) assert.doesNotMatch(doc(f), /ReWriter · auth\.md http/, f); // the old footer line
+  assert.match(doc('README.md'), /`footer\.tsx`/);
+});
+
+test('the README lists every part of the plugin and links its guide, and every link in them leads somewhere', () => {
+  const readme = doc('README.md');
+  for (const g of GUIDES) assert.ok(readme.includes(`](${g})`), `the README does not link ${g}`);
+  for (const f of DOCS) {
+    const text = doc(f);
+    // The headings of a file, as the anchors a link names them by.
+    const anchors = (t) => [...t.matchAll(/^#+ (.+)$/gm)].map((x) => x[1].toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-'));
+    for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^https?:/.test(target)) continue;
+      const [path, anchor] = target.split('#');
+      const to = path === '' ? f : join(dirname(f), path);
+      assert.ok(existsSync(join(ROOT, to)), `${f} links ${target}: no such file`);
+      if (anchor !== undefined) assert.ok(anchors(doc(to)).includes(anchor), `${f} links ${target}: no such heading`);
+    }
+    if (f !== 'README.md') assert.ok(text.includes('](../README.md)'), `${f} does not lead back to the README`);
+  }
+});
+
+test('the /sh guide tells the author what it keeps from Claude, and what it does not', () => {
+  const guide = doc('guide/sh.md');
+  assert.match(guide, /\| what the command printed \| no \|/);
+  assert.match(guide, /\| the line you typed \(`\/sh git status`\) \| yes/); // the one thing Claude does see
+  assert.match(guide, /No terminal/);
+  assert.match(doc('README.md'), /`sh\.ts`/); // in the layout
 });
 
 test('the skill says what each answer to a reviewer comment asks of Claude', () => {
@@ -133,6 +162,6 @@ test('the skill says what each answer to a reviewer comment asks of Claude', () 
   assert.match(skill, /`commented`: [^]*?`comment\.decision\.note`/); // where the author's words are
   assert.match(skill, /\*\*Fix as you see fit\*\*/);
   // "Approve with comment" is gone, from the keys too.
-  for (const f of ['README.md', 'skills/rewriter/SKILL.md']) assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /a\/A|approve \(with comment\)|Approve \+ comment/, f);
+  for (const f of [...DOCS, 'skills/rewriter/SKILL.md']) assert.doesNotMatch(doc(f), /a\/A|approve \(with comment\)|Approve \+ comment/, f);
   assert.match(skill, /`a` approve, `f` fix as you see fit, `m` comment/);
 });

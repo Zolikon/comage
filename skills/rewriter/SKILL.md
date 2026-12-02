@@ -104,16 +104,26 @@ never in chat. Do what the **AI review** button does:
    fails with "picked up by another Claude session", that session got there first: stop the same way.
 3. **`fix`** (Send to Claude): read `request.note` first, it is the author's instruction for this round.
    Then act on each `needsAction` item; its `why` says what it needs:
-   - `approved`: apply the fix to the document (follow the author's note if there is one). Reply with
+   - `approved`: the author took the comment's suggested fix. Apply it to the document. Reply with
      `fixed` and one line on what changed. If the quoted text changed, pass the new text as `quote` so the
      comment re-anchors.
+   - `fix`: **Fix as you see fit**. The comment came without a suggested fix; the author agrees it is a
+     real problem and leaves the how to you. Fix it the way you judge best and reply `fixed` with one line
+     on what you did. Not an invitation to push back: `challenge` only if a fix is impossible, and say why.
+   - `commented`: the author answered the reviewer's comment in their own words; they are in
+     `comment.decision.note`. Those words are the instruction, and they outrank the reviewer's suggestion.
+     If they ask for a change (their own wording, another fix, only part of the suggestion), make it and
+     reply `fixed`. If they say to leave the text as it is, reply `accepted`. If they ask something, answer
+     with `reply`: that hands the comment back to the author, undecided, with your answer under it.
+     `challenge` as for a decline.
    - `declined`: default to `accepted` (one-line acknowledgement). A decline comes without a reason. Use
      `challenge` only with a concrete reason: a factual error, broken code, or a contradiction with the
      spec or the codebase. Challenge a comment at most once. If the author declines again, accept.
    - `user-comment`: the author's own note. Do it and reply `fixed`, answer with `reply`, or push back with
      `challenge` and a reason.
-   The author cannot answer inside a comment's thread: they decide again, resolve, or write a new comment.
-   So never end a reply with a question; if you need an answer before you can act, ask in chat.
+   The author answers a reviewer comment only through a decision (**Comment** is the one with words), and
+   cannot answer under a comment of their own: there they resolve, or write a new comment. So never end
+   a reply with a question; if you need an answer before you can act, ask in chat.
    Comments that are open with no decision are carried over, and so are the ones the author set aside
    with **Ignore for now**: leave them alone and don't re-post them.
    Post no new comments of your own.
@@ -126,7 +136,7 @@ never in chat. Do what the **AI review** button does:
    Then do not run `serve`, skip step 6, and say in your report that the round is ready and that ReWriter
    is shut until they ask for it.
 6. Start `wait <doc>` in the background again.
-7. Report in chat. After `fix`: fixed N, accepted N, challenged N (with ids). After `review`: N new
+7. Report in chat. After `fix`: fixed N, accepted N, challenged N, replied N (with ids). After `review`: N new
    comments and by which reviewers, plus the author's shortlist (below).
 
 ## Approved (the author pressed Approve document)
@@ -361,7 +371,13 @@ The header has three buttons, and while the author has the round it shows what c
 that is the next step is highlighted, and a line under the header says where the round stands ("Now: 2
 item(s) waiting for Claude. Next: send them."). Reviewer comments set aside with **Ignore for now** are
 not counted as needing a decision; the line only mentions them. Items waiting for Claude are the author's own comments you
-have not answered and reviewer comments they approved or declined.
+have not answered and reviewer comments they decided on: **Approve** on a comment with a suggested fix,
+**Fix as you see fit** on one without (the author agrees and leaves the fix to you), **Comment** (their
+own words on it) or **Decline**. A card offers Approve or Fix as you see fit, never both.
+The comment list starts on the filter "Needs your attention": reviewer comments without a decision, and
+what you have answered (fixed, accepted, challenged, replied). A comment the author has answered leaves
+that list, and its popover closes; it is under "Waiting for Claude" until they send the round. The
+severity pills above the list count what the status and reviewer filters show.
 **Send to Claude** shows the number of those items ("Send 2 to Claude") and opens a dialog with a note
 for the round; it is off while there are none, so a request that is not about a passage is made as a
 general comment.
@@ -384,14 +400,16 @@ or download a `reviewers.json` for sharing, and **?** explains how a review runs
 Questions the UI asks (delete a comment, remove a reviewer, close a dialog with unsaved work) are shown in
 the page, with buttons.
 **Approve all**, above the comment list, approves in one go every reviewer comment in the list that has
-no decision yet (it asks first, and follows the filters); for you those are ordinary `approved` items.
+no decision yet (it asks first, and follows the filters); for you those are ordinary `approved` items,
+and ordinary `fix` items where the comment had no suggested fix.
 The author can edit (**Edit**, or `e`) and delete an own comment until Claude has answered it. While a round is with you (`submitted`
 or `preparing`) the UI is locked, and the document and its comments make way for an animated "working"
 view: by then they are out of date. It names the reviewers of an AI review and tells the author to tell
 you to continue if you have not picked the round up. The document comes back when you `publish`, so
 publish as soon as the round is done. Earlier rounds can be viewed read-only.
-Keys: `j/k` move, `a/A` approve (with comment), `d` decline, `i` ignore for now, `u` undo,
-`r` resolve/reopen, `y` copy suggestion, `c` comment on selection, `e` edit own comment, `?` help.
+Keys: `j/k` move, `a` approve, `f` fix as you see fit, `m` comment on a reviewer comment, `d` decline,
+`i` ignore for now, `u` undo, `r` resolve/reopen, `y` copy suggestion, `c` comment on selection, `e` edit
+own comment or own words on a reviewer comment, `?` help.
 **Ignore for now** sets a reviewer comment aside for this round: it stays open, leaves the default list,
 needs nothing from you, and the author is asked about it again next round. To dismiss a comment for good
 the author resolves it.

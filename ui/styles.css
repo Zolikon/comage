@@ -174,7 +174,8 @@ mark.rw-hl.rw-active { outline: 2px solid currentColor; outline-offset: 1px; box
 .entry .who { font-weight: 600; font-size: 12px; } .entry .kind { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin-left: 4px; }
 .entry .txt { white-space: pre-wrap; }
 .decision { margin-top: 8px; font-size: 13px; font-weight: 600; }
-.decision.approve { color: var(--ok); } .decision.decline { color: var(--blocker); } .decision.ignore { color: var(--muted); }
+.decision.approve, .decision.fix { color: var(--ok); } .decision.decline { color: var(--blocker); } .decision.ignore { color: var(--muted); }
+.decision.comment { color: var(--user); }
 .decision .note { font-weight: 400; color: var(--fg); white-space: pre-wrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
 .actions button.approve { border-color: var(--ok); color: var(--ok); }

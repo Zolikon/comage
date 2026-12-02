@@ -1,6 +1,6 @@
 import { normalizeWs, findQuote, makeTextAnchor, pageTitle } from '/lib/text.mjs';
 import { stageOf, initials, hues, elapsed, stepAt, REVIEW_STEPS } from '/lib/stage.mjs';
-import { flowOf, pendingCounts, needsDecision, ignoredForNow, closeQuestion } from '/lib/flow.mjs';
+import { flowOf, pendingCounts, ignoredForNow, closeQuestion, matchesStatus, reactionsFor, DEFAULT_STATUS } from '/lib/flow.mjs';
 
 const SEVS = ['BLOCKER', 'MAJOR', 'MINOR', 'NITPICK'];
 const SEV_RANK = { USER: 0, NITPICK: 1, MINOR: 2, MAJOR: 3, BLOCKER: 4 };
@@ -12,8 +12,8 @@ const stageEl = $('#stage');
 
 const ui = {
   data: null, view: null, viewRound: null,
-  sev: new Set(), status: 'active', reviewer: '',
-  selected: null, form: null, // form: { id, kind: approve|new|edit, text, anchor? (new), orig? (edit) }
+  sev: new Set(), status: DEFAULT_STATUS, reviewer: '',
+  selected: null, form: null, // form: { id, kind: comment|new|edit, text, anchor? (new), orig? (comment, edit) }
   plain: '', order: [], loc: new Map(), snapCache: new Map(), hoverBlock: null, selAnchor: null,
 };
 
@@ -305,18 +305,14 @@ function renderStage(st) {
 const unanswered = (c) => c.author === 'user' && !c.thread.some((t) => t.author === 'ai');
 const editable = (c) => unanswered(c) && c.status !== 'resolved';
 
-function passes(c) {
+// What the round, the reviewer filter and the status filter (lib/flow.mjs) let through: all but the
+// severity pills, which count exactly these.
+function inFilter(c) {
   if (c.round > viewedRound()) return false;
-  if (ui.sev.size && !ui.sev.has(sevKey(c))) return false; // no chip picked = all severities
   if (ui.reviewer && !c.reviewers.includes(ui.reviewer)) return false;
-  switch (ui.status) {
-    case 'active': return c.status !== 'resolved' && !ignoredForNow(c);
-    case 'ignored': return ignoredForNow(c);
-    case 'needs': return needsDecision(c);
-    case 'all': return true;
-    default: return c.status === ui.status;
-  }
+  return matchesStatus(c, ui.status);
 }
+const passes = (c) => inFilter(c) && (!ui.sev.size || ui.sev.has(sevKey(c))); // no pill picked = all severities
 
 // ---------- render ----------
 function render() {
@@ -417,24 +413,25 @@ function render() {
   renderPopover();
 }
 
-// One row of severity pills does both jobs: each says how many comments of its kind are unresolved, and
-// is the filter for them. The number is the same whatever is filtered, so it reads as the state of the
-// review, not of the list.
+// One row of severity pills does both jobs: each is the filter for comments of its kind, and says how many
+// of them the other filters (status, reviewer) show. So a pill's number is what picking it puts in the
+// list, and the pills add up to the list when none is picked.
 function renderChips() {
-  const unresolved = ui.data.review.comments.filter((c) => c.status !== 'resolved' && c.round <= viewedRound());
+  const rf = $('#reviewer-filter');
+  const names = [...new Set(ui.data.review.comments.flatMap((c) => c.reviewers))].sort();
+  if (ui.reviewer && !names.includes(ui.reviewer)) ui.reviewer = '';
+  const shown = ui.data.review.comments.filter(inFilter);
+  const under = `${$('#status-filter').querySelector(`option[value="${ui.status}"]`)?.textContent || ui.status}${ui.reviewer ? `, ${ui.reviewer}` : ''}`;
   $('#sev-chips').replaceChildren(...[...SEVS, 'USER'].map((s) => {
-    const n = unresolved.filter((c) => sevKey(c) === s).length;
+    const n = shown.filter((c) => sevKey(c) === s).length;
     const what = s === 'USER' ? 'from you' : s;
     return h('button', {
       class: `chip sev-${s}${ui.sev.has(s) ? ' on' : ''}${ui.sev.size && !ui.sev.has(s) ? ' dim' : ''}${n ? '' : ' zero'}`,
       'aria-pressed': ui.sev.has(s) ? 'true' : 'false',
-      title: `${n} unresolved ${what}. ${ui.sev.has(s) ? 'Click to stop filtering by this' : 'Click to show only these'}`,
+      title: `${n} ${what} under "${under}". ${ui.sev.has(s) ? 'Click to stop filtering by this' : 'Click to show only these'}`,
       onclick: () => { if (ui.sev.has(s)) ui.sev.delete(s); else ui.sev.add(s); render(); },
     }, s === 'USER' ? 'You' : s, h('span', { class: 'chip-n' }, n));
   }));
-  const rf = $('#reviewer-filter');
-  const names = [...new Set(ui.data.review.comments.flatMap((c) => c.reviewers))].sort();
-  if (ui.reviewer && !names.includes(ui.reviewer)) ui.reviewer = '';
   rf.replaceChildren(h('option', { value: '' }, 'All reviewers'), ...names.map((n) => h('option', { value: n, selected: n === ui.reviewer }, n)));
   $('#status-filter').value = ui.status;
 }
@@ -509,6 +506,10 @@ function renderBubbles() {
   }
   // card order: general first, then document order, lost anchors last
   ui.order = [...ui.loc.entries()].sort((a, b) => a[1].top - b[1].top || Number(a[0].slice(1)) - Number(b[0].slice(1))).map(([id]) => id);
+  // Where the selected card stands. A card the author has answered leaves a filtered list: j and k then go
+  // on from the place it had (see move), not from the top.
+  const at = ui.order.indexOf(ui.selected);
+  if (at >= 0) ui.selAt = at;
 }
 
 // "Approve all": the reviewer comments in the list (so: under the filters as they are set) that have no
@@ -522,7 +523,11 @@ async function approveAll() {
   if (!ids.length) return;
   const all = counts().left;
   const which = ids.length === all ? `all ${ids.length} reviewer comment(s) without a decision` : `the ${ids.length} reviewer comment(s) shown (of ${all} without a decision)`;
-  if (!(await ask(`Approve ${which}? Claude applies them when you send the round. Each can be undone on its card.`, { ok: `Approve ${ids.length}` }))) return;
+  // With no suggested fix there is nothing to approve: those are handed to Claude as "Fix as you see fit".
+  const open = undecidedShown().filter((c) => !c.suggestion).length;
+  const how = open === ids.length ? 'Claude fixes them as it sees fit'
+    : (open ? `Claude applies the suggested fixes, and fixes the ${open} without one as it sees fit,` : 'Claude applies the suggested fixes');
+  if (!(await ask(`Approve ${which}? ${how} when you send the round. Each can be undone on its card.`, { ok: `Approve ${ids.length}` }))) return;
   act(async () => {
     const { approved } = await api('POST', '/api/comments/approve', { ids });
     toast(`Approved ${approved.length}`);
@@ -536,15 +541,30 @@ function renderSidebar() {
   allBtn.textContent = `Approve all (${n})`;
   const cards = $('#cards');
   if (!ui.order.length) {
-    cards.replaceChildren(h('div', { class: 'empty' }, ui.data.review.comments.length ? 'No comments match the filters.' : 'No comments yet.'));
+    // The list starts on what needs attention, so "nothing" is the usual end of a round's work: say that,
+    // and offer the way to everything else.
+    const calm = ui.status === DEFAULT_STATUS && !ui.sev.size && !ui.reviewer;
+    cards.replaceChildren(h('div', { class: 'empty' }, !ui.data.review.comments.length ? 'No comments yet.'
+      : (calm ? ['Nothing needs your attention. ', h('button', { class: 'link', onclick: () => { ui.status = 'all'; render(); } }, 'Show all comments')]
+        : 'No comments match the filters.')));
     return;
   }
   cards.replaceChildren(...ui.order.map((id) => renderCard(byId(id), 'side')));
   restoreFocus();
 }
 
-const KIND_LABEL = { fixed: 'fixed', accepted: 'accepted your decline', challenge: 'challenged', reply: 'reply', resolved: 'resolved', reopened: 'reopened' };
-const DECISION_LABEL = { approve: 'Approved', decline: 'Declined', ignore: 'Ignored for now' };
+const KIND_LABEL = { fixed: 'fixed', accepted: 'accepted', challenge: 'challenged', reply: 'reply', resolved: 'resolved', reopened: 'reopened' };
+const DECISION_LABEL = { approve: 'Approved', fix: 'Fix as you see fit', comment: 'Commented', decline: 'Declined', ignore: 'Ignored for now' };
+// The answers a reviewer comment can get (lib/flow.mjs picks which ones a card offers), as buttons.
+const REACTION = {
+  approve: { label: 'Approve', cls: 'approve', title: 'a: Claude applies the suggested fix' },
+  fix: { label: 'Fix as you see fit', cls: 'approve', title: 'f: the comment is right; how to fix it is left to Claude' },
+  comment: { label: 'Comment', cls: '', title: 'm: say in your own words what you make of it; Claude acts on that' },
+  decline: { label: 'Decline', cls: 'decline', title: 'd' },
+  ignore: { label: 'Ignore for now', cls: '', title: 'i: set it aside for this round; it stays open and comes back next round' },
+};
+// What the page says once a decision is saved.
+const DECIDED = { approve: 'Approved', fix: 'Claude fixes it as it sees fit', decline: 'Declined', ignore: 'Ignored for now' };
 
 function quoteBlock(c) {
   const l = ui.loc.get(c.id);
@@ -585,9 +605,12 @@ function renderCard(c, where) {
   }
 
   if (c.thread.length) {
-    card.append(h('div', { class: 'thread' }, c.thread.map((t) => h('div', { class: `entry ${t.author}` },
+    // What Claude accepted is the decision just before its answer: a decline, or the author's own words.
+    const kind = (t, i) => (t.kind === 'decision' ? DECISION_LABEL[t.type]
+      : (t.kind === 'accepted' && c.thread[i - 1]?.type === 'decline' ? 'accepted your decline' : KIND_LABEL[t.kind]));
+    card.append(h('div', { class: 'thread' }, c.thread.map((t, i) => h('div', { class: `entry ${t.author}` },
       h('span', { class: 'who' }, t.author === 'ai' ? 'Claude' : 'You'),
-      h('span', { class: 'kind' }, `${t.kind === 'decision' ? DECISION_LABEL[t.type] : KIND_LABEL[t.kind]} · R${t.round}`),
+      h('span', { class: 'kind' }, `${kind(t, i)} · R${t.round}`),
       t.kind === 'decision' && t.note ? h('div', { class: 'txt', html: inline(t.note) }) : null,
       t.kind !== 'decision' && t.body ? h('div', { class: 'txt', html: inline(t.body) }) : null))));
   }
@@ -595,8 +618,8 @@ function renderCard(c, where) {
   if (c.decision && (c.decision.type !== 'ignore' || ignoredForNow(c))) {
     // On an approved review there is no next round: a decision that was still waiting stays undone.
     const hint = latest().status === 'approved'
-      ? { approve: ' · not acted on: the document was approved as it stood', decline: ' · not acted on: the document was approved as it stood', ignore: ' · left open: the document was approved as it stood' }[c.decision.type]
-      : { approve: ' · Claude applies it next round', decline: ' · Claude accepts or challenges next round', ignore: ' · stays open, comes back next round' }[c.decision.type];
+      ? (c.decision.type === 'ignore' ? ' · left open: the document was approved as it stood' : ' · not acted on: the document was approved as it stood')
+      : { approve: ' · Claude applies it next round', fix: ' · Claude fixes it next round', comment: ' · Claude answers next round', decline: '', ignore: ' · stays open, comes back next round' }[c.decision.type];
     card.append(h('div', { class: `decision ${c.decision.type}` }, `${DECISION_LABEL[c.decision.type]}${hint}`,
       c.decision.note ? h('div', { class: 'note', html: inline(c.decision.note) }) : null));
   }
@@ -606,16 +629,16 @@ function renderCard(c, where) {
     const acts = h('div', { class: 'actions' });
     const btn = (label, cls, fn, title) => acts.append(h('button', { class: `small ${cls || ''}`, title, onclick: (e) => { e.stopPropagation(); fn(); } }, label));
     if (c.author === 'ai' && c.status === 'open') {
-      if (!c.decision) {
-        btn('Approve', 'approve', () => decide(c.id, 'approve'), 'a');
-        btn('Approve + comment', 'approve', () => openForm(c.id, 'approve'), 'A');
-        btn('Decline', 'decline', () => decide(c.id, 'decline'), 'd');
-        btn('Ignore for now', '', () => decide(c.id, 'ignore'), 'i: set it aside for this round; it stays open and comes back next round');
-      } else btn('Undo decision', '', () => decide(c.id, 'clear'), 'u');
+      for (const r of reactionsFor(c)) {
+        btn(REACTION[r].label, REACTION[r].cls, () => (r === 'comment' ? openForm(c.id, 'comment') : decide(c.id, r)), REACTION[r].title);
+      }
+      if (c.decision) {
+        if (c.decision.type === 'comment') btn('Edit', '', () => openForm(c.id, 'comment'), 'e');
+        btn('Undo decision', '', () => decide(c.id, 'clear'), 'u');
+      }
     }
-    if (c.status !== 'resolved') {
-      btn('Resolve', '', () => act(() => api('POST', `/api/comments/${c.id}/resolve`), 'Resolved'), 'r');
-    } else btn('Reopen', '', () => act(() => api('POST', `/api/comments/${c.id}/reopen`)), 'r');
+    if (c.status !== 'resolved') btn('Resolve', '', () => resolve(c.id), 'r');
+    else btn('Reopen', '', () => act(() => api('POST', `/api/comments/${c.id}/reopen`)), 'r');
     if (editable(c)) btn('Edit', '', () => openForm(c.id, 'edit'), 'e');
     if (unanswered(c)) {
       btn('Delete', 'decline', async () => {
@@ -628,8 +651,9 @@ function renderCard(c, where) {
 }
 
 // What a comment form reads, by its kind: the button that sends it, and its empty text box.
-const SEND_LABEL = { approve: 'Approve', new: 'Add comment', edit: 'Save' };
-const PLACEHOLDER = { approve: 'Approve, with a note for Claude…', new: 'Your comment for Claude…', edit: 'Your comment for Claude…' };
+// "comment" is the author's own words on a reviewer comment; "new" and "edit" are a comment of their own.
+const SEND_LABEL = { comment: 'Comment', new: 'Add comment', edit: 'Save' };
+const PLACEHOLDER = { comment: 'What you make of this, in your own words. Claude acts on it…', new: 'Your comment for Claude…', edit: 'Your comment for Claude…' };
 
 function formEl(where) {
   const f = ui.form;
@@ -657,7 +681,7 @@ function formEl(where) {
 // Nothing typed goes by accident: Escape and the backdrop put the text back into the small form, and only
 // Cancel throws it away, after asking.
 const editorEl = $('#editor');
-const BIG_HEAD = { new: 'New comment', edit: 'Edit comment', approve: 'Approve with a note' };
+const BIG_HEAD = { new: 'New comment', edit: 'Edit comment', comment: 'Comment on this finding' };
 const anchorText = (a) => (a.kind === 'article' ? 'Whole document' : (a.kind === 'element' ? `[${a.tag}] ${a.quote || a.key}` : a.quote));
 
 function hideBig() {
@@ -682,8 +706,8 @@ function openBig() {
   editorEl.replaceChildren(h('div', { class: 'help-card editor-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': BIG_HEAD[f.kind] },
     h('div', { class: 'card-head' }, h('span', { class: 'pill sev sev-USER' }, BIG_HEAD[f.kind])),
     h('div', { class: 'quote', title: quote }, quote),
-    // A note on a reviewer's comment is written with that comment in view.
-    f.kind === 'approve' ? h('div', { class: 'body about', html: inline(c.body) }) : null,
+    // Words on a reviewer's comment are written with that comment in view.
+    f.kind === 'comment' ? h('div', { class: 'body about', html: inline(c.body) }) : null,
     ta,
     h('div', { class: 'row' },
       h('span', { class: 'muted' }, '⌘↵ to send · Esc for the small form'),
@@ -713,11 +737,11 @@ function restoreFocus() {
   if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
 }
 
-// Does the open form hold words that are saved nowhere? An edit does once it differs from the comment.
+// Does the open form hold words that are saved nowhere? It does once they differ from what it started
+// with: nothing, or the text that is being edited.
 function formDirty(f = ui.form) {
   if (!f) return false;
-  const text = (f.text || '').trim();
-  return f.kind === 'edit' ? text !== (f.orig || '').trim() : Boolean(text);
+  return (f.text || '').trim() !== (f.orig || '').trim();
 }
 
 // Asked before anything that would throw the open form away without the author having said so (a round
@@ -743,7 +767,10 @@ async function cancelForm() {
 
 function openForm(id, kind) {
   if (readOnly() || holdForm()) return;
-  const body = kind === 'edit' ? byId(id).body : ''; // an edit starts from the comment as it is
+  const c = byId(id);
+  // Words on a reviewer comment: on one that waits for a decision, or to reword the ones already given.
+  if (kind === 'comment' && !(reactionsFor(c).includes('comment') || (c.status === 'open' && c.decision?.type === 'comment'))) return;
+  const body = kind === 'edit' ? c.body : (c.decision?.note || ''); // an edit starts from the text as it is
   ui.form = { id, kind, text: body, orig: body, focus: document.querySelector('#popover:not([hidden])') ? 'pop' : 'side' };
   select(id, { card: true, keepPopover: true });
   renderSidebar(); renderPopover(); restoreFocus();
@@ -761,7 +788,7 @@ async function sendForm() {
   const f = ui.form;
   if (!f) return;
   const text = (f.text || '').trim();
-  if (f.kind !== 'approve' && !text) { toast('Write something first', true); return; } // only an approval goes without words
+  if (!text) { toast('Write something first', true); return; }
   if (f.sending) return; // a second ⌘↵ or click while the first is on its way
   f.sending = true;
   try {
@@ -774,10 +801,13 @@ async function sendForm() {
     } else if (f.kind === 'edit') {
       await api('PUT', `/api/comments/${f.id}`, { body: text });
       ui.form = null;
+      leavePopover(f.id);
       toast('Comment saved');
     } else {
-      await api('POST', `/api/comments/${f.id}/decision`, { type: f.kind, note: text });
+      await api('POST', `/api/comments/${f.id}/decision`, { type: 'comment', note: text });
       ui.form = null;
+      leavePopover(f.id);
+      toast('Comment saved');
     }
   } catch (e) {
     f.sending = false;
@@ -793,8 +823,21 @@ function decide(id, type) {
   if (readOnly()) return;
   const c = byId(id);
   if (!c || c.author !== 'ai' || c.status !== 'open') return;
-  if (type !== 'clear' && c.decision) return;
-  act(() => api('POST', `/api/comments/${id}/decision`, { type }), { approve: 'Approved', decline: 'Declined', ignore: 'Ignored for now' }[type]);
+  if (type !== 'clear') {
+    if (c.decision) return;
+    if (!reactionsFor(c).includes(type)) { // a key for an answer this card does not offer
+      toast(c.suggestion ? 'This comment has a suggested fix: approve it (a), or comment (m)' : 'No suggested fix to approve: have Claude fix it as it sees fit (f), or comment (m)', true);
+      return;
+    }
+    leavePopover(id); // answered: the card is done with (an undo is not, the author decides again)
+  }
+  act(() => api('POST', `/api/comments/${id}/decision`, { type }), DECIDED[type]);
+}
+
+function resolve(id) {
+  if (readOnly()) return;
+  leavePopover(id);
+  act(() => api('POST', `/api/comments/${id}/resolve`), 'Resolved');
 }
 
 async function copy(text) {
@@ -808,6 +851,7 @@ async function copy(text) {
 // ---------- selection ----------
 function select(id, { doc = false, card = false, keepPopover = false } = {}) {
   ui.selected = id;
+  ui.selAt = ui.order.includes(id) ? ui.order.indexOf(id) : null;
   if (!keepPopover && !$('#popover').hidden && $('#popover').dataset.ids !== id) closePopover();
   for (const el of document.querySelectorAll('.rw-active')) el.classList.remove('rw-active');
   for (const el of document.querySelectorAll(`[data-ids~="${id}"], .card[data-id="${id}"], .bubble[data-id="${id}"]`)) el.classList.add('rw-active');
@@ -827,8 +871,14 @@ function select(id, { doc = false, card = false, keepPopover = false } = {}) {
 
 function move(delta) {
   if (!ui.order.length) return;
+  const n = ui.order.length;
   const i = ui.order.indexOf(ui.selected);
-  const next = ui.order[i < 0 ? (delta > 0 ? 0 : ui.order.length - 1) : (i + delta + ui.order.length) % ui.order.length];
+  let next;
+  if (i >= 0) next = ui.order[(i + delta + n) % n];
+  // The selected card is not in the list (any more): go on from where it stood. The card that took its
+  // place is the next one; the one before that place is the previous one.
+  else if (ui.selected && ui.selAt != null) next = ui.order[Math.min(Math.max(delta > 0 ? ui.selAt : ui.selAt - 1, 0), n - 1)];
+  else next = ui.order[delta > 0 ? 0 : n - 1];
   closePopover();
   select(next, { doc: true, card: true });
 }
@@ -869,6 +919,15 @@ function closePopover() {
   const pop = $('#popover');
   pop.hidden = true; pop.dataset.ids = ''; popAnchorEl = null;
   if (ui.form?.kind === 'new') { ui.form = null; hideBig(); }
+}
+// The author has answered a comment (a decision, their words, a resolve): its card in the popover is done
+// with. The popover closes with its last card; one opened on a passage with several comments keeps the others.
+function leavePopover(id) {
+  const pop = $('#popover');
+  const ids = (pop.dataset.ids || '').split(' ').filter(Boolean);
+  if (pop.hidden || !ids.includes(id)) return;
+  if (ids.length === 1) { closePopover(); return; }
+  pop.dataset.ids = ids.filter((x) => x !== id).join(' ');
 }
 function renderPopover() {
   const pop = $('#popover');
@@ -1436,7 +1495,7 @@ async function openReviewDialog() {
         'A reviewer with nothing to say reports nothing.'),
       h('li', {}, 'Claude merges findings that make the same point about the same text into one comment. It names every reviewer who raised it and keeps the highest severity. Opposing views stay separate.'),
       h('li', {}, 'All findings arrive together, as comments in the next round. The document itself is not changed.'),
-      h('li', {}, 'You approve or decline each comment, or ignore it for now, then press Send to Claude to have Claude fix what you approved.')));
+      h('li', {}, 'You answer each comment: approve its suggested fix, or have Claude fix it as it sees fit when it comes without one; say what you make of it in your own words; decline it; or ignore it for now. Then press Send to Claude to have Claude act on your answers.')));
   const helpBtn = h('button', { class: 'ghost small', title: 'How an AI review works', onclick: () => { help.hidden = !help.hidden; } }, '?');
 
   draw();
@@ -1503,13 +1562,16 @@ document.addEventListener('keydown', (e) => {
   if (k === 'k') return move(-1);
   if (k === 'c') { const a = selectionAnchor(); if (a) { e.preventDefault(); newComment(a, window.getSelection().getRangeAt(0).getBoundingClientRect()); } return; }
   if (!c) return;
+  const worded = c.author === 'ai' && c.status === 'open' && c.decision?.type === 'comment'; // the author's words wait on it
   if (k === 'a') decide(id, 'approve');
-  else if (k === 'A') { e.preventDefault(); if (c.author === 'ai' && c.status === 'open' && !c.decision) openForm(id, 'approve'); }
-  else if (k === 'e') { if (!readOnly() && editable(c)) { e.preventDefault(); openForm(id, 'edit'); } }
+  else if (k === 'f') decide(id, 'fix');
+  // preventDefault: the key must not end up as the first letter in the form it opens.
+  else if (k === 'm') { if (!readOnly() && (worded || reactionsFor(c).includes('comment'))) { e.preventDefault(); openForm(id, 'comment'); } }
+  else if (k === 'e') { if (!readOnly() && (editable(c) || worded)) { e.preventDefault(); openForm(id, editable(c) ? 'edit' : 'comment'); } }
   else if (k === 'd') decide(id, 'decline');
   else if (k === 'i') decide(id, 'ignore');
   else if (k === 'u') decide(id, 'clear');
-  else if (k === 'r' && !readOnly()) act(() => api('POST', `/api/comments/${id}/${c.status === 'resolved' ? 'reopen' : 'resolve'}`));
+  else if (k === 'r' && !readOnly()) { if (c.status === 'resolved') act(() => api('POST', `/api/comments/${id}/reopen`)); else resolve(id); }
   else if (k === 'y' && c.suggestion) copy(c.suggestion);
 });
 

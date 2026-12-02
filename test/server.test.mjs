@@ -32,6 +32,12 @@ test('state, round gating, decisions, static guards', async () => {
     assert.equal((await post('/api/comments/c1/decision', { type: 'approve', note: 'ok' })).status, 200);
     assert.equal((await post('/api/comments/c1/reply', { body: 'hm' })).status, 404); // the author no longer answers in the thread
     assert.equal((await fetch(`${base}/api/round/1`)).status, 200);
+    // The author's own words on a reviewer comment need words; "fix as you see fit" needs none.
+    assert.equal((await post('/api/comments/c1/decision', { type: 'comment' })).status, 400);
+    const said = await post('/api/comments/c1/decision', { type: 'comment', note: 'one sentence, please' });
+    assert.equal(said.status, 200);
+    assert.deepEqual((({ type, note }) => [type, note])((await said.json()).decision), ['comment', 'one sentence, please']);
+    assert.equal((await post('/api/comments/c1/decision', { type: 'fix' })).status, 200);
     m.setDecision(dir, 'c1', { type: 'clear' });
     const batch = await post('/api/comments/approve', { ids: ['c1'] });
     assert.equal(batch.status, 200);

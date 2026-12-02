@@ -126,14 +126,56 @@ test('an approval leaves a comment ignored for now as not acted on', () => {
   assert.equal(m.pending(dir).notActedOn, 1);
 });
 
-test('only an approval carries a note', () => {
-  const { dir, created: [a, b] } = opened([{ severity: 'MAJOR', body: 'a' }, { severity: 'MINOR', body: 'b' }]);
+test('only a comment in the author\'s own words carries a note, and it needs words', () => {
+  const { dir, created: [a, b, c, d] } = opened([
+    { severity: 'MAJOR', body: 'a', suggestion: 'better' }, { severity: 'MINOR', body: 'b' }, { severity: 'MINOR', body: 'c' }, { severity: 'MINOR', body: 'd' },
+  ]);
   m.setDecision(dir, a.id, { type: 'approve', note: 'but keep the heading' });
   m.setDecision(dir, b.id, { type: 'decline', note: 'because' });
-  const [sa, sb] = m.load(dir).comments;
-  assert.equal(sa.decision.note, 'but keep the heading');
-  assert.equal(sb.decision.note, '');
+  m.setDecision(dir, c.id, { type: 'fix', note: 'somehow' });
+  m.setDecision(dir, d.id, { type: 'comment', note: '  valid, but say it in one sentence  ' });
+  const [sa, sb, sc, sd] = m.load(dir).comments;
+  assert.deepEqual([sa.decision.type, sa.decision.note], ['approve', '']); // "approve with a comment" is gone: say it in a comment
+  assert.deepEqual([sb.decision.type, sb.decision.note], ['decline', '']);
+  assert.deepEqual([sc.decision.type, sc.decision.note], ['fix', '']);
+  assert.deepEqual([sd.decision.type, sd.decision.note, sd.decision.round], ['comment', 'valid, but say it in one sentence', 1]);
+  for (const note of [undefined, '', '   ']) assert.throws(() => m.setDecision(dir, a.id, { type: 'comment', note }), (e) => e.status === 400 && /words/.test(e.message));
+  assert.equal(m.load(dir).comments[0].decision.type, 'approve'); // a refused comment leaves the decision as it was
   assert.equal(m.userReply, undefined); // the author answers with a decision or a new comment, not in the thread
+});
+
+test('pending says "fix" for fix as you see fit and "commented" for the author\'s words on a reviewer comment', () => {
+  const { dir, created: [a, b] } = opened([{ severity: 'MAJOR', body: 'a' }, { severity: 'MINOR', body: 'b' }]);
+  m.setDecision(dir, a.id, { type: 'fix' });
+  m.setDecision(dir, b.id, { type: 'comment', note: 'shorter' });
+  toNextRound(dir);
+  const p = m.pending(dir);
+  assert.deepEqual(Object.fromEntries(p.needsAction.map((x) => [x.id, x.why])), { [a.id]: ['fix'], [b.id]: ['commented'] });
+  assert.equal(p.needsAction.find((x) => x.id === b.id).comment.decision.note, 'shorter'); // Claude reads the words there
+  assert.equal(p.carriedOver, 0);
+});
+
+test('any answer to the author\'s words closes them: a reply hands the comment back undecided', () => {
+  const { dir, created: [a, b] } = opened([{ severity: 'MAJOR', body: 'a' }, { severity: 'MINOR', body: 'b', suggestion: 's' }]);
+  m.setDecision(dir, a.id, { type: 'comment', note: 'why does this matter?' });
+  m.setDecision(dir, b.id, { type: 'approve' });
+  toNextRound(dir);
+  m.reply(dir, a.id, { kind: 'reply', body: 'because of the cache' });
+  m.reply(dir, b.id, { kind: 'reply', body: 'a word on this one' });
+  const [sa, sb] = m.load(dir).comments;
+  assert.deepEqual([sa.status, sa.decision], ['open', null]); // asked and answered: the author decides again
+  assert.deepEqual(sa.thread.map((t) => [t.author, t.kind, t.type, t.note || t.body]),
+    [['user', 'decision', 'comment', 'why does this matter?'], ['ai', 'reply', undefined, 'because of the cache']]);
+  assert.equal(sb.decision.type, 'approve'); // an approval is not answered by a word: it still waits to be applied
+  assert.deepEqual(m.pending(dir).needsAction.map((x) => x.id), [b.id]);
+});
+
+test('an approval of a document leaves fix-as-you-see-fit and commented items as not acted on', () => {
+  const { dir, created: [a, b] } = opened([{ severity: 'MAJOR', body: 'a' }, { severity: 'MINOR', body: 'b' }]);
+  m.setDecision(dir, a.id, { type: 'fix' });
+  m.setDecision(dir, b.id, { type: 'comment', note: 'x' });
+  m.approve(dir);
+  assert.equal(m.pending(dir).notActedOn, 2);
 });
 
 test('challenge clears decision and reopens', () => {
@@ -231,8 +273,8 @@ test('user can edit own comment until Claude answers it', () => {
 
 test('approveComments approves every undecided reviewer comment it is given, and nothing else', () => {
   const { dir, created } = opened([
-    { severity: 'MAJOR', body: 'undecided', quote: 'The cat ran' },
-    { severity: 'MINOR', body: 'ignored for now', quote: 'The cat sat' },
+    { severity: 'MAJOR', body: 'undecided', quote: 'The cat ran', suggestion: 'The cat bolted.' },
+    { severity: 'MINOR', body: 'ignored for now, and without a suggested fix', quote: 'The cat sat' },
     { severity: 'MINOR', body: 'declined' },
     { severity: 'NITPICK', body: 'resolved' },
     { severity: 'NITPICK', body: 'not in the batch' },
@@ -245,7 +287,9 @@ test('approveComments approves every undecided reviewer comment it is given, and
   assert.deepEqual(m.approveComments(dir, { ids: [a, b, c, d, u.id] }), { approved: [a, b] });
   const by = Object.fromEntries(m.load(dir).comments.map((x) => [x.id, x]));
   assert.deepEqual([by[a].decision.type, by[a].decision.note, by[a].decision.round], ['approve', '', 1]);
-  assert.equal(by[b].decision.type, 'approve'); // set aside is not decided: it goes with the rest
+  // Set aside is not decided: it goes with the rest. With no suggested fix there is nothing to approve:
+  // Claude is asked to fix it as it sees fit.
+  assert.deepEqual([by[b].decision.type, by[b].decision.note], ['fix', '']);
   assert.equal(by[c].decision.type, 'decline'); // a decision the author made is never turned over
   assert.equal(by[d].decision, null);
   assert.equal(by[e].decision, null);

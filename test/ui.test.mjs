@@ -117,3 +117,56 @@ test('the header can close ReWriter, with a question in the page and without los
   assert.match(app, /uiClosedAt[^\n]*!formDirty\(\)[^\n]*closeTab\(\)/);
   assert.match(app, /!\(uiClosed\(\) && formDirty\(\)\)/);
 });
+
+// ---- answering a reviewer comment ----
+
+const fnBody = (app, name) => app.slice(app.indexOf(`function ${name}(`)).split('\n}\n')[0];
+
+test('a reviewer comment is answered with what fits it: approve a suggested fix, or "Fix as you see fit"', () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(app, /reactionsFor\(c\)/); // lib/flow.mjs says which buttons a card gets
+  assert.match(app, /'Fix as you see fit'/);
+  // "Approve + comment" made way for a comment in the author's own words.
+  for (const text of [html, app]) assert.doesNotMatch(text, /Approve \+ comment|approve with comment|Approve with a note/i);
+  assert.doesNotMatch(app, /kind === 'approve'|openForm\([^)]*'approve'\)/);
+  assert.match(app, /openForm\(c\.id, 'comment'\)/);
+  assert.match(app, /type: 'comment', note: text/);
+  assert.match(html, /<kbd>f<\/kbd><\/td><td>Fix as you see fit/);
+  assert.match(html, /<kbd>m<\/kbd><\/td><td>Comment/);
+  assert.doesNotMatch(html, /<kbd>A<\/kbd>/);
+});
+
+test('a decline is just a decline: the card does not say what Claude makes of it', () => {
+  assert.doesNotMatch(readFileSync(join(UI, 'app.js'), 'utf8'), /accepts or challenges/);
+});
+
+test('a card the author has answered leaves the popover, which closes with its last card', () => {
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(app, /function leavePopover\(id\)/);
+  assert.match(fnBody(app, 'leavePopover'), /closePopover\(\)/);
+  for (const fn of ['decide', 'sendForm', 'resolve']) assert.match(fnBody(app, fn), /leavePopover\(/, `${fn} lets go of the popover`);
+});
+
+test('the list starts on what needs the author\'s attention, and the page knows every filter it offers', async () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(app, /status: DEFAULT_STATUS,/);
+  const select = /<select id="status-filter"[^>]*>([\s\S]*?)<\/select>/.exec(html)[1];
+  const values = [...select.matchAll(/<option value="([a-z]+)">/g)].map((x) => x[1]);
+  const { DEFAULT_STATUS, HINT_FILTERS } = await import('../lib/flow.mjs');
+  assert.equal(values[0], DEFAULT_STATUS); // what the page shows before the first render
+  assert.deepEqual(values, ['attention', 'needs', 'waiting', 'active', 'open', 'addressed', 'ignored', 'resolved', 'all']);
+  for (const f of Object.keys(HINT_FILTERS)) assert.ok(values.includes(f), `a link in the header line can set "${f}"`);
+  assert.match(app, /matchesStatus\(c, ui\.status\)/);
+});
+
+test('the severity pills count what the other filters show', () => {
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  const chips = fnBody(app, 'renderChips');
+  assert.match(chips, /comments\.filter\(inFilter\)/);
+  assert.doesNotMatch(chips, /status !== 'resolved'/); // not a fixed count of everything unresolved
+  // The pills are the severity filter: a pill's own count is not narrowed by the pills.
+  assert.doesNotMatch(fnBody(app, 'inFilter'), /ui\.sev/);
+  assert.match(app, /const passes = \(c\) => inFilter\(c\) && /);
+});

@@ -39,8 +39,10 @@
       <div class="chips" id="sev-chips"></div>
       <div class="filter-row">
         <select id="status-filter" title="Status">
-          <option value="active">Active (open + addressed)</option>
+          <option value="attention">Needs your attention</option>
           <option value="needs">Needs your decision</option>
+          <option value="waiting">Waiting for Claude</option>
+          <option value="active">Active (open + addressed)</option>
           <option value="open">Open</option>
           <option value="addressed">Addressed by Claude</option>
           <option value="ignored">Ignored for now</option>
@@ -51,7 +53,7 @@
       </div>
       <div class="filter-row">
         <button id="new-general" class="ghost small">+ General comment</button>
-        <button id="approve-all" class="small approve" title="Approve every reviewer comment in the list that has no decision yet" hidden></button>
+        <button id="approve-all" class="small approve" title="Approve every reviewer comment in the list that has no decision yet. Those without a suggested fix are left to Claude to fix as it sees fit." hidden></button>
       </div>
     </div>
     <div id="cards"></div>
@@ -65,17 +67,19 @@
     <h3>Keyboard shortcuts</h3>
     <table>
       <tr><td><kbd>j</kbd> / <kbd>k</kbd></td><td>Next / previous comment</td></tr>
-      <tr><td><kbd>a</kbd> / <kbd>A</kbd></td><td>Approve / approve with comment</td></tr>
+      <tr><td><kbd>a</kbd></td><td>Approve the suggested fix</td></tr>
+      <tr><td><kbd>f</kbd></td><td>Fix as you see fit: the comment is right, Claude decides how to fix it (for a comment without a suggested fix)</td></tr>
+      <tr><td><kbd>m</kbd></td><td>Comment: say in your own words what you make of it</td></tr>
       <tr><td><kbd>d</kbd></td><td>Decline</td></tr>
       <tr><td><kbd>i</kbd></td><td>Ignore for now (stays open, comes back next round)</td></tr>
       <tr><td><kbd>u</kbd></td><td>Undo decision</td></tr>
       <tr><td><kbd>r</kbd></td><td>Resolve / reopen</td></tr>
       <tr><td><kbd>y</kbd></td><td>Copy suggestion</td></tr>
       <tr><td><kbd>c</kbd></td><td>Comment on selected text</td></tr>
-      <tr><td><kbd>e</kbd></td><td>Edit your comment (until Claude has answered it)</td></tr>
+      <tr><td><kbd>e</kbd></td><td>Edit your comment, or your words on a reviewer comment (until Claude has answered)</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Close popover / form (asks first if you typed something); in the large editor, back to the small form with the text kept</td></tr>
     </table>
-    <p class="muted">Every action autosaves. The line under the header says what comes next, and the button for it is highlighted. A round ends in one of three ways:<br><b>Send to Claude</b> hands your comments and decisions to Claude to fix. It is off while there is nothing to send.<br><b>AI review</b> has the reviewers you pick read the document; your pending items wait.<br><b>Approve document</b> accepts the document exactly as you see it now: nothing more is changed, no comment is acted on, and the review closes, and this tab with it. It is off while anything waits for Claude: send that first, or delete it. Reviewer comments you have not decided on are left as they are.<br><b>Close ReWriter</b> shuts ReWriter for this document and closes this tab without sending anything: your comments and decisions are kept, and Claude opens the review again when you ask.<br><b>Approve all</b>, above the comment list, approves every reviewer comment in the list that has no decision yet; filter the list first to approve only some.<br>While Claude or the reviewers are at work, the document and its comments make way for a "working" view; they come back with the next round. Earlier rounds stay available in the round list.</p>
+    <p class="muted">Every action autosaves. The line under the header says what comes next, and the button for it is highlighted. A round ends in one of three ways:<br><b>Send to Claude</b> hands your comments and decisions to Claude to fix. It is off while there is nothing to send.<br><b>AI review</b> has the reviewers you pick read the document; your pending items wait.<br><b>Approve document</b> accepts the document exactly as you see it now: nothing more is changed, no comment is acted on, and the review closes, and this tab with it. It is off while anything waits for Claude: send that first, or delete it. Reviewer comments you have not decided on are left as they are.<br><b>Close ReWriter</b> shuts ReWriter for this document and closes this tab without sending anything: your comments and decisions are kept, and Claude opens the review again when you ask.<br><b>Approve all</b>, above the comment list, approves every reviewer comment in the list that has no decision yet; those without a suggested fix are left to Claude to fix as it sees fit. Filter the list first to approve only some.<br>The comment list starts on what needs your attention: reviewer comments without a decision, and what Claude has answered. A comment you have answered moves to "Waiting for Claude" until you send the round. The severity pills count what the status and reviewer filters show.<br>While Claude or the reviewers are at work, the document and its comments make way for a "working" view; they come back with the next round. Earlier rounds stay available in the round list.</p>
   </div>
 </div>
 <div id="submit-dlg" hidden></div>

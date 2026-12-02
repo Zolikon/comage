@@ -5,7 +5,7 @@
     {
       "name": "comage",
       "source": "./",
-      "description": "PR-style review rounds for markdown documents in a local browser UI, with optional AI reviewers per round.",
+      "description": "PR-style review rounds for markdown documents in a local browser UI, with optional AI reviewers per round. Also /sh, a shell command whose output is not sent to Claude.",
       "category": "productivity"
     }
   ]

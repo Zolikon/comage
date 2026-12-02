@@ -75,3 +75,14 @@ test('the large editor is an in-page overlay the other click handlers leave alon
   assert.match(app, /closest\('#sel-btn, #popover, #sidebar, header, #editor'\)/);
   assert.match(app, /closest\('#popover, \.bubble, #doc \[data-ids\], #sel-btn, \.rw-plus, #editor'\)/);
 });
+
+test('approving the document says what it means, and many comments can be approved at once', () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(html, /<button id="approve-all"[^>]*hidden/);
+  assert.match(app, /api\('POST', '\/api\/comments\/approve'/);
+  // The approval dialog spells out the three things an approval means.
+  assert.match(app, /exactly as you see it now/);
+  assert.match(app, /Claude makes no further changes/);
+  assert.match(app, /No comment is acted on/);
+});

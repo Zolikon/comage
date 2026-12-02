@@ -139,6 +139,8 @@ mark.rw-hl.rw-active { outline: 2px solid currentColor; outline-offset: 1px; box
 .chip.sev-BLOCKER { border-color: var(--blocker); } .chip.sev-BLOCKER:not(.on) { color: var(--blocker); } .chip.sev-BLOCKER.on { background: var(--blocker); }
 .chip.sev-USER { border-color: var(--user); } .chip.sev-USER:not(.on) { color: var(--user); } .chip.sev-USER.on { background: var(--user); }
 .filter-row { display: flex; gap: 6px; } .filter-row select { flex: 1; min-width: 0; }
+.filter-row #new-general { flex: 1; }
+#approve-all { border-color: var(--ok); color: var(--ok); white-space: nowrap; }
 #cards { padding: 10px 12px 80px; display: flex; flex-direction: column; gap: 10px; }
 .empty { color: var(--muted); text-align: center; padding: 30px 10px; }
 
@@ -213,6 +215,10 @@ button.danger { background: var(--blocker); border-color: var(--blocker); color:
 #submit-dlg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 70; }
 .submit-card { width: 520px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .submit-card h3, .submit-card p { margin: 0; }
+/* What an approval means, point by point. */
+.submit-card ul.means { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.submit-card ul.means li { padding: 6px 10px; border-left: 3px solid var(--line); }
+.submit-card ul.means li.warn { border-left-color: var(--major); }
 .submit-card .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 .submit-card input[type="text"] { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
 .submit-card.wide { width: 940px; }

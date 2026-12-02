@@ -497,7 +497,29 @@ function renderBubbles() {
   ui.order = [...ui.loc.entries()].sort((a, b) => a[1].top - b[1].top || Number(a[0].slice(1)) - Number(b[0].slice(1))).map(([id]) => id);
 }
 
+// "Approve all": the reviewer comments in the list (so: under the filters as they are set) that have no
+// decision yet. What is on screen is what gets approved.
+const undecidedShown = () => ui.data.review.comments.filter((c) => passes(c) && c.author === 'ai' && c.status === 'open'
+  && (!c.decision || c.decision.type === 'ignore'));
+
+async function approveAll() {
+  if (readOnly()) return;
+  const ids = undecidedShown().map((c) => c.id);
+  if (!ids.length) return;
+  const all = counts().undecided;
+  const which = ids.length === all ? `all ${ids.length} reviewer comment(s) without a decision` : `the ${ids.length} reviewer comment(s) shown (of ${all} without a decision)`;
+  if (!(await ask(`Approve ${which}? Claude applies them when you send the round. Each can be undone on its card.`, { ok: `Approve ${ids.length}` }))) return;
+  act(async () => {
+    const { approved } = await api('POST', '/api/comments/approve', { ids });
+    toast(`Approved ${approved.length}`);
+  });
+}
+
 function renderSidebar() {
+  const n = readOnly() ? 0 : undecidedShown().length;
+  const allBtn = $('#approve-all');
+  allBtn.hidden = !n;
+  allBtn.textContent = `Approve all (${n})`;
   const cards = $('#cards');
   if (!ui.order.length) {
     cards.replaceChildren(h('div', { class: 'empty' }, ui.data.review.comments.length ? 'No comments match the filters.' : 'No comments yet.'));
@@ -951,6 +973,7 @@ $('#round-select').addEventListener('change', (e) => {
 $('#status-filter').addEventListener('change', (e) => { ui.status = e.target.value; render(); });
 $('#reviewer-filter').addEventListener('change', (e) => { ui.reviewer = e.target.value; render(); });
 $('#new-general').addEventListener('click', (e) => newComment({ kind: 'article' }, e.target.getBoundingClientRect()));
+$('#approve-all').addEventListener('click', approveAll);
 $('#help-btn').addEventListener('click', () => { $('#help').hidden = false; });
 $('#help').addEventListener('click', () => { $('#help').hidden = true; });
 // ---------- ending a round: "Send to Claude" (Claude fixes), "AI review" (reviewers read, nothing is fixed) or "Approve document" ----------
@@ -1010,11 +1033,16 @@ function openApproveDialog() {
   if (toFix) { toast(ui.flow?.approve.title || 'Something is waiting for Claude: send it first', true); return; }
   closePopover(); ui.form = null;
   const note = h('textarea', { placeholder: 'Note (optional)…' });
-  const send = sendButton('Approve document', 'Approved', () => ({ note: note.value.trim() }), { path: '/api/approve', cls: 'approve-doc' });
+  const send = sendButton('Approve as it is', 'Approved', () => ({ note: note.value.trim() }), { path: '/api/approve', cls: 'approve-doc' });
+  // What an approval means, in three plain lines: this text, no more changes, no more comments.
   showDialog(
-    h('h3', {}, 'Approve document'),
-    h('p', {}, `Round ${latest().n} of ${ui.view?.title || ui.data.review.article} becomes final and the review is closed. Claude makes no further changes and no reviewers run.`),
-    undecided ? h('p', { class: 'warn' }, `${undecided} reviewer comment(s) without a decision will `, h('strong', {}, 'not be acted on'), '.') : null,
+    h('h3', {}, 'Approve the document as it is now'),
+    h('p', {}, 'You accept ', h('strong', {}, ui.view?.title || ui.data.review.article), ' ', h('strong', {}, 'exactly as you see it now'), ` (round ${latest().n}).`),
+    h('ul', { class: 'means' },
+      h('li', {}, h('strong', {}, 'The text stays as it is.'), ' Claude makes no further changes.'),
+      h('li', { class: undecided ? 'warn' : null }, h('strong', {}, 'No comment is acted on.'),
+        undecided ? ` ${undecided} reviewer comment(s) you have not decided on are left as they are.` : ' Nothing is waiting, and nothing can be added after this.'),
+      h('li', {}, h('strong', {}, 'The review is closed.'), ' No reviewers run, and this tab closes. If the document has to change after all, it gets a new review.')),
     note,
     h('div', { class: 'row' }, h('button', { onclick: closeSubmit }, 'Cancel'), send));
 }

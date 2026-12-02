@@ -32,6 +32,11 @@ test('state, round gating, decisions, static guards', async () => {
     assert.equal((await post('/api/comments/c1/decision', { type: 'approve', note: 'ok' })).status, 200);
     assert.equal((await post('/api/comments/c1/reply', { body: 'hm' })).status, 404); // the author no longer answers in the thread
     assert.equal((await fetch(`${base}/api/round/1`)).status, 200);
+    m.setDecision(dir, 'c1', { type: 'clear' });
+    const batch = await post('/api/comments/approve', { ids: ['c1'] });
+    assert.equal(batch.status, 200);
+    assert.deepEqual(await batch.json(), { approved: ['c1'] });
+    assert.equal((await post('/api/comments/approve', { ids: [] })).status, 400);
     const uc = await post('/api/comments', { anchor: { kind: 'article' }, body: 'mine' });
     assert.equal((await uc.json()).id, 'c2');
     const put = (p, body) => fetch(base + p, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

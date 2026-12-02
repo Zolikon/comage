@@ -327,8 +327,9 @@ have not answered and reviewer comments they approved or declined.
 for the round; it is off while there are none, so a request that is not about a passage is made as a
 general comment.
 **Approve document** is off while anything waits for Claude: the author sends it first, or deletes the
-comment or undoes the decision. Otherwise it asks for confirmation, warns when reviewer comments without a
-decision will not be acted on, then closes the review:
+comment or undoes the decision. Otherwise its dialog spells out what an approval means (the document
+exactly as it is on screen, no further changes, no comment acted on, including the reviewer comments
+without a decision, which it counts), and on confirmation closes the review:
 the page says "Approved" and its tab closes by itself. Where the browser doesn't let a page close its
 tab, the page stays, read-only, and says it can be closed; it no longer updates, because its server has
 stopped.
@@ -343,6 +344,8 @@ starts a new one from it. **Import** and **Export** beside the project's and the
 or download a `reviewers.json` for sharing, and **?** explains how a review runs.
 Questions the UI asks (delete a comment, remove a reviewer, close a dialog with unsaved work) are shown in
 the page, with buttons.
+**Approve all**, above the comment list, approves in one go every reviewer comment in the list that has
+no decision yet (it asks first, and follows the filters); for you those are ordinary `approved` items.
 The author can edit (**Edit**, or `e`) and delete an own comment until Claude has answered it. While a round is with you (`submitted`
 or `preparing`) the UI is locked, and the document and its comments make way for an animated "working"
 view: by then they are out of date. It names the reviewers of an AI review and tells the author to tell

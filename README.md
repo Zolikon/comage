@@ -117,12 +117,17 @@ line under it says where the round stands ("Now: 2 item(s) waiting for Claude. N
   button shows how many items there are, and is off while there is nothing to send.
 - **AI review**: the reviewers you pick, each on the model you pick, read the document and post their
   findings. Nothing is fixed in that round; your own pending items wait for your next **Send to Claude**.
-- **Approve document**: the document is final as it stands. The review is closed, its server stops, its
+- **Approve document**: you accept the document exactly as you see it now. Nothing more is changed, no
+  comment is acted on, and the dialog says so before you confirm. The review is closed, its server stops, its
   browser tab closes (where the browser lets a page close its own tab; otherwise the page says it can be
   closed), and Claude goes on with what the document was for. It is off while anything waits for Claude:
   send that first, or delete the comment or undo the decision. Reviewer comments you have not decided on
   do not hold it back; they are not acted on (the dialog tells you how many), and the review's state is
   removed. If the document has to change after all, it gets a new review.
+
+**Approve all**, above the comment list, approves every reviewer comment in the list that has no decision
+yet, after asking. It takes what the list shows: filter by severity or reviewer first to approve only
+some. Each approval can be undone on its card.
 
 A comment of your own can be edited (**Edit** on its card, or `e`) and deleted until Claude has answered
 it. Every comment form opens into a large editor (the `⤢` button) for a longer text; `Esc` there goes

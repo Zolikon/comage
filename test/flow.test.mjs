@@ -44,7 +44,7 @@ test('only undecided reviewer comments: deciding is next, no button is highlight
   const f = flowOf(review);
   assert.equal(f.primary, null);
   assert.deepEqual(f.send, { label: 'Send to Claude', disabled: true, title: 'Nothing to send yet' });
-  assert.deepEqual(f.approve, { disabled: false, title: 'This version is final: close the review' });
+  assert.deepEqual(f.approve, { disabled: false, title: 'Final as it is now: nothing more is changed and no comment is acted on' });
   assert.equal(approveBlock(review), '');
   assert.equal(text(f), 'Now: 2 reviewer comment(s) need your decision. Next: approve or decline each, then send to Claude.');
   assert.equal(f.hint.find((p) => p.filter).text, '2 reviewer comment(s) need your decision.');
@@ -55,7 +55,7 @@ test('nothing pending: approval is next', () => {
   assert.equal(f.primary, 'approve');
   assert.deepEqual(f.send, { label: 'Send to Claude', disabled: true, title: 'Nothing to send yet: comment on the text to ask for changes' });
   assert.equal(f.approve.disabled, false);
-  assert.equal(text(f), 'Now: nothing is waiting for Claude. Next: approve the document, or comment on the text to ask for changes.');
+  assert.equal(text(f), 'Now: nothing is waiting for Claude. Next: approve the document as it is now, or comment on the text to ask for changes.');
 });
 
 test('a review with no comments list is one with nothing pending', () => {

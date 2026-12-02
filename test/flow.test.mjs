@@ -1,7 +1,10 @@
 // What the header of an open round says and offers (lib/flow.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pendingCounts, approveBlock, flowOf, needsDecision, ignoredForNow, HINT_FILTERS, closeQuestion } from '../lib/flow.mjs';
+import {
+  pendingCounts, approveBlock, flowOf, needsDecision, ignoredForNow, HINT_FILTERS, closeQuestion,
+  waitsForClaude, needsAttention, matchesStatus, DEFAULT_STATUS, reactionsFor,
+} from '../lib/flow.mjs';
 
 const mine = (extra = {}) => ({ author: 'user', status: 'open', decision: null, thread: [], ...extra });
 const theirs = (extra = {}) => ({ author: 'ai', status: 'open', decision: null, thread: [], ...extra });
@@ -33,9 +36,10 @@ test('items waiting for Claude: send is next, approval is blocked', () => {
   assert.deepEqual(f.approve, { disabled: true, title: '2 item(s) are waiting for Claude. Send them first, or delete them / undo the decisions.' });
   assert.equal(approveBlock(review), f.approve.title);
   assert.equal(text(f), 'Now: 2 item(s) waiting for Claude. Next: send them. Claude fixes and opens the next round. 1 reviewer comment(s) still need your decision.');
-  assert.deepEqual(f.hint.filter((p) => p.filter).map((p) => p.filter), ['needs']);
-  assert.equal(f.hint.find((p) => p.filter).text, '1 reviewer comment(s) still need your decision.'); // the link has no stray space
-  assert.equal(flowOf(open(mine())).hint.length, 1); // nothing undecided: no link
+  assert.deepEqual(f.hint.filter((p) => p.filter).map((p) => p.filter), ['waiting', 'needs']);
+  assert.equal(f.hint.find((p) => p.filter === 'waiting').text, '2 item(s) waiting for Claude.'); // the links have no stray space
+  assert.equal(f.hint.find((p) => p.filter === 'needs').text, '1 reviewer comment(s) still need your decision.');
+  assert.deepEqual(flowOf(open(mine())).hint.filter((p) => p.filter).map((p) => p.filter), ['waiting']); // nothing undecided: no link for it
   assert.equal(text(flowOf(open(mine()))), 'Now: 1 item(s) waiting for Claude. Next: send them. Claude fixes and opens the next round.');
 });
 
@@ -46,7 +50,7 @@ test('only undecided reviewer comments: deciding is next, no button is highlight
   assert.deepEqual(f.send, { label: 'Send to Claude', disabled: true, title: 'Nothing to send yet' });
   assert.deepEqual(f.approve, { disabled: false, title: 'Final as it is now: nothing more is changed and no comment is acted on' });
   assert.equal(approveBlock(review), '');
-  assert.equal(text(f), 'Now: 2 reviewer comment(s) need your decision. Next: approve or decline each, then send to Claude.');
+  assert.equal(text(f), 'Now: 2 reviewer comment(s) need your decision. Next: decide on each, then send to Claude.');
   assert.equal(f.hint.find((p) => p.filter).text, '2 reviewer comment(s) need your decision.');
 });
 
@@ -65,6 +69,7 @@ test('a link in the line shows exactly the comments the line counts', () => {
     [theirs(), theirs({ decision: { type: 'ignore' } }), mine()],
     [theirs(), theirs(), theirs({ decision: { type: 'ignore' } }), theirs({ status: 'resolved' }), theirs({ status: 'addressed' })],
     [theirs({ decision: { type: 'ignore' } }), mine(answered), theirs({ decision: { type: 'ignore' }, status: 'resolved' })],
+    [theirs({ decision: { type: 'fix' } }), theirs({ decision: { type: 'comment', note: 'hm' } }), mine(), mine(answered), theirs()],
   ];
   let links = 0;
   for (const comments of lists) {
@@ -73,7 +78,7 @@ test('a link in the line shows exactly the comments the line counts', () => {
       assert.equal(comments.filter(HINT_FILTERS[part.filter]).length, Number(/^\d+/.exec(part.text)[0]), part.text);
     }
   }
-  assert.equal(links, 3);
+  assert.equal(links, 6);
   assert.equal(needsDecision(mine()), false);
   assert.equal(ignoredForNow(theirs({ decision: { type: 'ignore' }, status: 'resolved' })), false);
 });
@@ -89,6 +94,61 @@ test('nothing pending: approval is next', () => {
 test('a review with no comments list is one with nothing pending', () => {
   assert.equal(flowOf({ rounds: [{ n: 1, status: 'open' }] }).primary, 'approve');
   assert.equal(approveBlock({ rounds: [{ n: 1, status: 'open' }] }), '');
+});
+
+// ---- the reactions to a reviewer comment, and whose move a comment is ----
+
+test('"Fix as you see fit" and a comment in the author\'s own words wait for Claude like an approval', () => {
+  assert.deepEqual(pendingCounts([
+    theirs({ decision: { type: 'fix' } }), theirs({ decision: { type: 'comment', note: 'use the shorter word' } }), theirs(),
+  ]), { toFix: 2, undecided: 1, ignored: 0 });
+  assert.equal(flowOf(open(theirs({ decision: { type: 'fix' } }))).primary, 'send');
+});
+
+test('a suggested fix can be approved; a comment without one is handed to Claude to fix as it sees fit', () => {
+  assert.deepEqual(reactionsFor(theirs({ suggestion: 'The cat bolted.' })), ['approve', 'comment', 'decline', 'ignore']);
+  assert.deepEqual(reactionsFor(theirs({ suggestion: null })), ['fix', 'comment', 'decline', 'ignore']);
+  assert.deepEqual(reactionsFor(theirs()), ['fix', 'comment', 'decline', 'ignore']);
+  // Nothing to react to: an own comment, one already decided on, one that is not open.
+  assert.deepEqual(reactionsFor(mine()), []);
+  assert.deepEqual(reactionsFor(theirs({ suggestion: 'x', decision: { type: 'decline' } })), []);
+  assert.deepEqual(reactionsFor(theirs({ suggestion: 'x', status: 'addressed' })), []);
+});
+
+test('every comment that is not resolved is either the author\'s move, Claude\'s, or set aside', () => {
+  const yours = [theirs(), theirs({ status: 'addressed' }), mine({ status: 'addressed', ...answered }), mine(answered)];
+  const claudes = [
+    mine(), theirs({ decision: { type: 'approve' } }), theirs({ decision: { type: 'decline' } }),
+    theirs({ decision: { type: 'fix' } }), theirs({ decision: { type: 'comment', note: 'x' } }),
+  ];
+  const neither = [theirs({ decision: { type: 'ignore' } }), theirs({ status: 'resolved' }), mine({ status: 'resolved' }),
+    theirs({ status: 'resolved', decision: { type: 'approve' } })];
+  for (const c of yours) assert.deepEqual([needsAttention(c), waitsForClaude(c)], [true, false], JSON.stringify(c));
+  for (const c of claudes) assert.deepEqual([needsAttention(c), waitsForClaude(c)], [false, true], JSON.stringify(c));
+  for (const c of neither) assert.deepEqual([needsAttention(c), waitsForClaude(c)], [false, false], JSON.stringify(c));
+  // What waits for Claude is what "Send to Claude" counts.
+  const all = [...yours, ...claudes, ...neither];
+  assert.equal(all.filter(waitsForClaude).length, pendingCounts(all).toFix);
+});
+
+test('the comment list starts on what needs the author\'s attention, and every status filter is known', () => {
+  assert.equal(DEFAULT_STATUS, 'attention');
+  const undecided = theirs();
+  const sent = theirs({ decision: { type: 'approve' } });
+  const aside = theirs({ decision: { type: 'ignore' } });
+  const done = theirs({ status: 'resolved' });
+  const fixed = theirs({ status: 'addressed' });
+  const all = [undecided, sent, aside, done, fixed];
+  const shown = (status) => all.filter((c) => matchesStatus(c, status));
+  assert.deepEqual(shown('attention'), [undecided, fixed]);
+  assert.deepEqual(shown('needs'), [undecided]);
+  assert.deepEqual(shown('waiting'), [sent]);
+  assert.deepEqual(shown('active'), [undecided, sent, fixed]);
+  assert.deepEqual(shown('ignored'), [aside]);
+  assert.deepEqual(shown('open'), [undecided, sent, aside]);
+  assert.deepEqual(shown('addressed'), [fixed]);
+  assert.deepEqual(shown('resolved'), [done]);
+  assert.deepEqual(shown('all'), all);
 });
 
 // ---- "Close ReWriter": what the author is asked before the UI shuts ----

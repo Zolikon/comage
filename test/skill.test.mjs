@@ -34,8 +34,8 @@ test('every command in the skill table exists in the CLI, and the flow uses requ
 
 test('plugin and package versions match', () => {
   const v = (f) => JSON.parse(readFileSync(join(ROOT, f), 'utf8')).version;
-  assert.equal(v('.claude-plugin/plugin.json'), '1.10.0');
-  assert.equal(v('package.json'), '1.10.0');
+  assert.equal(v('.claude-plugin/plugin.json'), '1.11.0');
+  assert.equal(v('package.json'), '1.11.0');
 });
 
 test('the skill is safe for parallel sessions: JSON goes over stdin, and a round held elsewhere is left alone', () => {
@@ -125,4 +125,14 @@ test('the README tells the author about Close ReWriter and the new status line',
   assert.match(readme, /Review in progress: \[ReWriter\] has auth\.md opened \(round 2\) \| \[Close ReWriter\]/);
   assert.doesNotMatch(readme, /ReWriter · auth\.md http/); // the old footer line
   assert.match(readme, /`footer\.tsx`/);
+});
+
+test('the skill says what each answer to a reviewer comment asks of Claude', () => {
+  // Every `why` that `pending` can give for a reviewer comment has its instruction.
+  for (const why of ['approved', 'fix', 'commented', 'declined', 'user-comment']) assert.match(skill, new RegExp(`^   - \`${why}\`: `, 'm'), why);
+  assert.match(skill, /`commented`: [^]*?`comment\.decision\.note`/); // where the author's words are
+  assert.match(skill, /\*\*Fix as you see fit\*\*/);
+  // "Approve with comment" is gone, from the keys too.
+  for (const f of ['README.md', 'skills/rewriter/SKILL.md']) assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /a\/A|approve \(with comment\)|Approve \+ comment/, f);
+  assert.match(skill, /`a` approve, `f` fix as you see fit, `m` comment/);
 });

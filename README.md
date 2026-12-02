@@ -19,8 +19,8 @@ describing where they are, and hoping the fix landed in the right place. ReWrite
 - **Reviewers that check instead of guessing.** They read your code and search the web to verify what the
   document claims. They cannot edit files or run commands.
 - **You decide, not the AI.** Findings arrive as comments on the text, each with a severity from `BLOCKER`
-  to `NITPICK` and often with replacement text ready to use. Approve or decline each one. Claude fixes
-  only what you approved.
+  to `NITPICK` and often with replacement text ready to use. Approve the suggested fix, tell Claude to
+  fix it as it sees fit, answer in your own words, or decline. Claude acts only on what you said.
 - **It opens itself.** Claude starts a review right after it writes a spec, plan or article draft. Press
   **Approve document** when the document is good and Claude goes on with the work.
 - **Your team's reviewers, in git.** Keep a reviewer library in the project and everyone gets the same
@@ -131,9 +131,25 @@ lost: your comments and decisions stay as they are, and Claude leaves the review
 carry on, when ReWriter comes back on the same address with the round as you left it. A tab that still
 holds text you have not sent is not closed: it stays, read-only, with your text.
 
+A reviewer comment gets one of these answers from you:
+
+- **Approve** on a comment that comes with a suggested fix: Claude puts that fix in.
+- **Fix as you see fit**, when it only names a problem: you agree, and Claude decides how to fix it.
+- **Comment**: what you make of it, in your own words. Use it for a fix of your own, for "only the first
+  half", or for a question; Claude acts on your words and answers in the thread.
+- **Decline**: Claude leaves the text alone, unless it has a concrete reason to object, once.
+- **Ignore for now**: not this round. The comment stays open and comes back in the next one.
+
+The comment list starts on **Needs your attention**: reviewer comments you have not answered yet, and
+what Claude has answered. A comment you have answered leaves that list (and the popover you answered it
+in closes); it waits under **Waiting for Claude** until you send the round, where you can still undo it.
+The severity pills above the list count what the status and reviewer filters show, so they add up to the
+list.
+
 **Approve all**, above the comment list, approves every reviewer comment in the list that has no decision
-yet, after asking. It takes what the list shows: filter by severity or reviewer first to approve only
-some. Each approval can be undone on its card.
+yet, after asking. Those without a suggested fix go to Claude as **Fix as you see fit**. It takes what the
+list shows: filter by severity or reviewer first to approve only some. Each approval can be undone on its
+card.
 
 A comment of your own can be edited (**Edit** on its card, or `e`) and deleted until Claude has answered
 it. Every comment form opens into a large editor (the `⤢` button) for a longer text; `Esc` there goes

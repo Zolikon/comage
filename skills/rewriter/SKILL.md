@@ -9,7 +9,9 @@ Local PR-style review loop for one markdown document. The author reads it in a b
 and decides on reviewer comments. Every round ends in one of three ways, and the author picks which:
 **Send to Claude** (you act on the author's comments and decisions), **AI review** (reviewers run as
 subagents and post findings; nothing is fixed in that round) or **Approve document** (the document is final as it
-stands: the review is closed, its UI stops and its state is removed). The state of every review in
+stands: the review is closed, its UI stops and its state is removed). The author can also press **Close
+ReWriter**, which ends nothing: the UI stops, nothing is sent to you, and the review is kept as it is
+(see "ReWriter closed"). The state of every review in
 progress lives in `<project root>/.rewriter/` (the root is the git repository the document is in; without
 one, the document's own folder). Never edit those files by hand: always go through the CLI. The folder
 ignores itself in git, and a review from an older version, kept beside its document, moves there by itself
@@ -33,13 +35,14 @@ found`, run `node "${CLAUDE_PLUGIN_ROOT}/rewriter.mjs" <command> <doc> …` inst
 | `next <doc>` | open the next round after the author submitted; the round is then yours (this session's) |
 | `claim <doc>` | take over a round that another Claude session started and left unfinished |
 | `publish <doc>` | snapshot the document, hand the round to the author |
-| `wait <doc>` | block until the author ends the round (any of the three buttons), then print `pending`; prints `{ "roundStatus": "gone" }` if there is no review (any more) |
+| `wait <doc>` | block until the author ends the round (any of the three buttons) or closes ReWriter, then print `pending` (with `uiClosedAt` if they closed it); prints `{ "roundStatus": "gone" }` if there is no review (any more) |
 | `approve <doc>` | approve for the author, as the UI's **Approve document** button does: the review is closed, its UI stops and its state is removed (`--note`) |
+| `close <doc>` | shut the UI for the author, as the **Close ReWriter** button does: nothing is sent, the review is kept, the UI stops. Says so and does nothing when no UI is running |
 | `status <doc>` | short summary + what happens next |
 | `reviewers <doc>` | JSON: every reviewer available; `source` says where it is kept, `suggested` = in the default panel for this document |
 | `request-review <doc> --file -` | ask for an AI review for the author, as the UI's **AI review** button does; the panel is a JSON array on stdin (also `--reviewer NAME`…, `--note`) |
 | `serve <doc>` | start the UI (run in background; it live-reloads), or print the URL of the server already running for this document |
-| `running` | no `<doc>`. The review UIs running for this session, one `name  url` line each (`--json` for JSON). The user sees the same list under their prompt |
+| `running` | no `<doc>`. The review UIs running for this session, one `name  url` line each (`--json` for JSON, with each review's `round`). The user sees the same list under their prompt, one line each: `Review in progress: [ReWriter] has <file> opened (round N) \| [Close ReWriter]` |
 
 Round states: `preparing` (you work) → `open` (author works) → `submitted` (back to you) or `approved`
 (the end of the review: its state is removed about a second later).
@@ -60,8 +63,8 @@ in this turn. Don't ask "shall I open it in ReWriter?": open it.
    that URL and exits at once. That is not an error; use the URL.
 4. If the user asked for reviewers in chat, go to "Reviewers asked for in chat" now.
 5. Start `wait <doc>` with `run_in_background`. When it exits, the author has ended the round: read what
-   `wait` printed first, then go to "Next round" (or to "Approved", if it says `approved` or `gone`)
-   without waiting to be told. If you can't run it in the background, ask the user to tell you when
+   `wait` printed first, then go to "Next round" (or to "Approved", if it says `approved` or `gone`; or
+   to "ReWriter closed", if it carries `uiClosedAt`) without waiting to be told. If you can't run it in the background, ask the user to tell you when
    they have pressed a button.
 6. Tell the user in one or two lines: the document is open in the browser; comment and press **Send to
    Claude** to have you fix things, press **AI review** to have reviewers read it first, or press
@@ -90,7 +93,8 @@ never in chat. Do what the **AI review** button does:
 
 1. If a `wait` brought you here, read what `wait` printed first: `roundStatus` `approved` or `gone` means
    the review is over, go to "Approved" instead and do not run `status` (it would answer "no ReWriter
-   review"). Otherwise `status <doc>`. If the round is still `open`, the author hasn't pressed a button
+   review"). If it carries `uiClosedAt`, the author closed ReWriter and ended nothing: go to "ReWriter
+   closed" instead. Otherwise `status <doc>`. If the round is still `open`, the author hasn't pressed a button
    yet. If it says the round is held by another Claude session, stop: see "Several Claude sessions".
    If it answers "no ReWriter review" for a review you had open in this session (you had published it
    and were waiting, or the session was resumed), that review is over: the author approved it, or it was
@@ -118,6 +122,9 @@ never in chat. Do what the **AI review** button does:
    with exactly `request.reviewers`. `request.note` is addressed to the reviewers.
 5. `publish <doc>`. The running UI refreshes by itself. If you're not sure the server is still up, run
    `serve <doc>` again: it reuses a running one, and a restarted one comes back on the same URL.
+   The one exception: if `publish` prints `uiClosedAt`, the author closed ReWriter while you were working.
+   Then do not run `serve`, skip step 6, and say in your report that the round is ready and that ReWriter
+   is shut until they ask for it.
 6. Start `wait <doc>` in the background again.
 7. Report in chat. After `fix`: fixed N, accepted N, challenged N (with ids). After `review`: N new
    comments and by which reviewers, plus the author's shortlist (below).
@@ -152,6 +159,30 @@ approved, and do nothing further until they answer.
   Make the change the author asked for; if it then needs their review, that is a new review from round 1
   ("Start a review").
 - `serve` refuses a review that was approved. There is nothing to show.
+
+## ReWriter closed (the author pressed Close ReWriter)
+
+The author shut ReWriter for this document without sending anything: in the UI's header, or through the
+`[Close ReWriter]` link under their prompt. What `wait` printed carries `uiClosedAt`, and its `roundStatus`
+is what it was (`open`, as a rule). The UI server has stopped. The review is kept, with every comment and
+decision as the author left it; `status` says "ReWriter was closed by the author".
+
+- Do not run `next`, `publish`, `serve` or another `wait`, and do not edit the document. Nothing was asked
+  for. Items the author had pending are not yours to act on: they stay unsent.
+- Report in one line: ReWriter was closed, nothing was sent, and they can say when they want to carry on
+  with the review.
+- It is not an approval. Work that was waiting for the document to be approved keeps waiting: do not plan
+  from a spec or execute a plan because its review was closed.
+- **Carrying on**, when the author asks ("open the review again", "let's continue with the spec"):
+  `serve <doc>` in the background, then `wait <doc>` in the background, as when starting a review. The
+  round is as they left it, and a tab they still have open comes back to life by itself.
+- **Closed while you were working on a round**: you learn of it when `publish` prints `uiClosedAt` ("Next
+  round", step 5). The round is finished and published as usual; ReWriter stays shut until they ask.
+- **Asked for in chat** ("shut the review UI down", "close ReWriter for now"): run `close <doc>`. A `wait`
+  you started earlier exits at that point, because `close` is what it waited for: that is this same
+  close, not a second one. Then the points above apply.
+- Do not open ReWriter again on your own, and do not start a new review of the document: the old one is
+  still there.
 
 ## AI review
 
@@ -320,6 +351,12 @@ To comment, select text, or use the `+` beside a block, or "General comment". Ev
 `⤢` button that opens it into a large editor for a longer text; `Esc` or `⤡` there goes back to the small
 form with the text kept. Unsent text is never dropped silently: **Cancel** and `Esc` ask first, and the
 header buttons do nothing but say "Save or cancel your comment first" while a form holds some.
+The header also has **Close ReWriter**, set apart from the buttons that end a round: it asks first (and
+says what stays unsent, or that you are still working), then shuts ReWriter for this document and closes
+the tab. Nothing is sent and nothing is lost; a tab holding unsent words stays open, read-only, with them.
+The same is offered under the author's prompt in Claude Code, where the line `Review in progress:
+[ReWriter] has <file> opened (round N) | [Close ReWriter]` has two links: `[ReWriter]` opens the review,
+`[Close ReWriter]` opens it with that question already up.
 The header has three buttons, and while the author has the round it shows what comes next: the button
 that is the next step is highlighted, and a line under the header says where the round stands ("Now: 2
 item(s) waiting for Claude. Next: send them."). Reviewer comments set aside with **Ignore for now** are

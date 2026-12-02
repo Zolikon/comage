@@ -34,8 +34,8 @@ test('every command in the skill table exists in the CLI, and the flow uses requ
 
 test('plugin and package versions match', () => {
   const v = (f) => JSON.parse(readFileSync(join(ROOT, f), 'utf8')).version;
-  assert.equal(v('.claude-plugin/plugin.json'), '1.9.0');
-  assert.equal(v('package.json'), '1.9.0');
+  assert.equal(v('.claude-plugin/plugin.json'), '1.10.0');
+  assert.equal(v('package.json'), '1.10.0');
 });
 
 test('the skill is safe for parallel sessions: JSON goes over stdin, and a round held elsewhere is left alone', () => {
@@ -103,4 +103,26 @@ test('no document or hint still names the old buttons', () => {
     assert.doesNotMatch(text, /\*\*Approve\*\*(?! on)/, f); // the header button is "Approve document"
   }
   assert.match(readFileSync(join(ROOT, 'rewriter.mjs'), 'utf8'), /presses "Send to Claude", "AI review" or "Approve document"/);
+});
+
+test('the skill treats a closed UI as "not now": nothing runs, and it is not an approval', () => {
+  const commands = [...skill.matchAll(/^\| `([a-z-]+) <doc>/gm)].map((x) => x[1]);
+  assert.ok(commands.includes('close'));
+  assert.match(skill, /^## ReWriter closed/m);
+  const section = skill.slice(skill.indexOf('## ReWriter closed')).split(/^## /m)[1];
+  assert.match(section, /uiClosedAt/);
+  assert.match(section, /Do not run `next`, `publish`, `serve` or another `wait`/);
+  assert.match(section, /not an approval/);
+  assert.match(section, /`close <doc>`/); // asked for in chat
+  assert.match(skill, /\[Close ReWriter\]/); // the status line, in the UI reference
+  // A round published while ReWriter is shut is not shown by reopening it.
+  assert.match(skill, /`publish` prints `uiClosedAt`/);
+});
+
+test('the README tells the author about Close ReWriter and the new status line', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  assert.match(readme, /\*\*Close ReWriter\*\*/);
+  assert.match(readme, /Review in progress: \[ReWriter\] has auth\.md opened \(round 2\) \| \[Close ReWriter\]/);
+  assert.doesNotMatch(readme, /ReWriter · auth\.md http/); // the old footer line
+  assert.match(readme, /`footer\.tsx`/);
 });

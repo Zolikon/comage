@@ -62,6 +62,7 @@ header#top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; ali
 .sev-MAJOR.pill.sev { background: var(--major); } .sev-BLOCKER.pill.sev { background: var(--blocker); }
 .sev-USER.pill.sev { background: var(--user); }
 @media (prefers-color-scheme: dark) { .pill.sev { color: #111; } }
+.pill.st-addressed { color: var(--ok); border-color: var(--ok); }
 .pill.st-open { color: var(--minor); } .pill.st-preparing { color: var(--major); } .pill.st-submitted { color: var(--ok); } .pill.st-approved { color: var(--ok); }
 #banner { padding: 8px 16px; font-size: 14px; background: var(--major-bg); border-bottom: 1px solid var(--line); }
 #banner.info { background: var(--minor-bg); }
@@ -85,6 +86,9 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-
 #doc { max-width: 720px; margin: 0 auto; font-size: 18px; line-height: 1.65; position: relative; }
 #bubbles { position: absolute; top: 0; left: 0; width: 0; height: 0; }
 aside#sidebar { border-left: 1px solid var(--line); background: var(--panel-2); overflow-y: auto; display: flex; flex-direction: column; }
+/* no comment yet: nothing to list, the document has the page */
+.no-comments main { grid-template-columns: minmax(0, 1fr); }
+.no-comments aside#sidebar { display: none; }
 @media (max-width: 1000px) { main { grid-template-columns: 1fr; } aside#sidebar { border-left: 0; border-top: 1px solid var(--line); } }
 
 /* article typography */

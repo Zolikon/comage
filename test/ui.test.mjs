@@ -170,3 +170,29 @@ test('the severity pills count what the other filters show', () => {
   assert.doesNotMatch(fnBody(app, 'inFilter'), /ui\.sev/);
   assert.match(app, /const passes = \(c\) => inFilter\(c\) && /);
 });
+
+// A comment Claude has addressed says so at a glance: a check mark on its status pill and on its bubble.
+test('an addressed comment carries a check mark on its pill and its bubble', () => {
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(app, /class: `pill st-\$\{c\.status\}` \}, c\.status === 'addressed' \? '✅ addressed' : c\.status/);
+  assert.match(app, /c\.status === 'addressed' \? `✅ \$\{whoLabel\(c\)\}` : whoLabel\(c\)/);
+  assert.match(readFileSync(join(UI, 'styles.css'), 'utf8'), /\.pill\.st-addressed \{ color: var\(--ok\)/);
+});
+
+// A first review starts with no comment: the comment list is hidden until the author makes one.
+test('the comment list is hidden while there is no comment, and comes up on the first one', () => {
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  const css = readFileSync(join(UI, 'styles.css'), 'utf8');
+  assert.match(app, /classList\.toggle\('no-comments', bare\)/);
+  assert.match(css, /\.no-comments aside#sidebar \{ display: none; \}/);
+  assert.match(css, /\.no-comments main \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  // "General comment" lives in the hidden list: the header has it meanwhile.
+  assert.match(html, /<header id="top">[\s\S]*<button id="new-general-top"[^>]*hidden>[\s\S]*<\/header>/);
+  assert.match(app, /\$\('#new-general-top'\)\.hidden = !bare \|\| readOnly\(\)/);
+  assert.match(app, /\['#new-general', '#new-general-top'\]/);
+  // The author's comment is not under the filter the list starts on: the list moves to where it is,
+  assert.match(app, /if \(listEmpty && !passes\(c\)\) \{ ui\.status = 'waiting'; ui\.sev\.clear\(\); ui\.reviewer = ''; \}/);
+  // and back when the next round brings Claude's answers.
+  assert.match(app, /latest\(\)\.n !== roundBefore && ui\.status === 'waiting'\) ui\.status = DEFAULT_STATUS/);
+});

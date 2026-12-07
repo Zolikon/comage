@@ -374,6 +374,9 @@ not counted as needing a decision; the line only mentions them. Items waiting fo
 have not answered and reviewer comments they decided on: **Approve** on a comment with a suggested fix,
 **Fix as you see fit** on one without (the author agrees and leaves the fix to you), **Comment** (their
 own words on it) or **Decline**. A card offers Approve or Fix as you see fit, never both.
+While the review has no comment yet (a first round before any reviewer has read the document), the comment
+list is hidden and "General comment" is in the header; the author's first comment brings the list up on
+"Waiting for Claude".
 The comment list starts on the filter "Needs your attention": reviewer comments without a decision, and
 what you have answered (fixed, accepted, challenged, replied). A comment the author has answered leaves
 that list, and its popover closes; it is under "Waiting for Claude" until they send the round. The

@@ -98,6 +98,10 @@ A reviewer comment gets one of these answers from you:
 - **Decline**: Claude leaves the text alone, unless it has a concrete reason to object, once.
 - **Ignore for now**: not this round. The comment stays open and comes back in the next one.
 
+While a review has no comment yet, the comment list is hidden and the document has the whole width;
+**+ General comment** is in the header meanwhile. Your first comment brings the list up, on **Waiting for
+Claude**, where your own comments are.
+
 The comment list starts on **Needs your attention**: reviewer comments you have not answered yet, and
 what Claude has answered. A comment you have answered leaves that list (and the popover you answered it
 in closes); it waits under **Waiting for Claude** until you send the round, where you can still undo it.

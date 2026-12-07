@@ -116,7 +116,11 @@ async function load() {
         ui.lastKey = key;
         const statusBefore = ui.data ? latest().status : null; // null: this is the page's first look
         const wasOpen = Boolean(ui.data) && !uiClosed(); // this page was showing a ReWriter that was up
+        const roundBefore = ui.data ? latest().n : null;
         ui.data = fresh;
+        // A new round: what waited for Claude has been answered, so a list left on "Waiting for Claude"
+        // (where the author's own comments put it) goes back to what needs attention now.
+        if (roundBefore !== null && latest().n !== roundBefore && ui.status === 'waiting') ui.status = DEFAULT_STATUS;
         const rounds = ui.data.review.rounds;
         if (ui.viewRound !== null && !rounds.some((r) => r.n === ui.viewRound && r.publishedAt)) ui.viewRound = null;
         ui.view = isPast() ? await snapshot(ui.viewRound) : ui.data.article;
@@ -338,6 +342,11 @@ function render() {
   if (!ui.form?.big) hideBig(); // the large editor never outlives its form
   if (stage) closePopover(); // a comment card left open would float over the stage
   $('#new-general').disabled = readOnly();
+  // No comment yet (a first review, before the author has said anything): there is nothing to list or to
+  // filter, so the comment list makes way for the document. Its "General comment" moves to the header.
+  const bare = !review.comments.some((c) => c.round <= viewedRound());
+  document.body.classList.toggle('no-comments', bare);
+  $('#new-general-top').hidden = !bare || readOnly();
 
   // Header controls appear only when they can do something.
   const sel = $('#round-select');
@@ -502,7 +511,7 @@ function renderBubbles() {
       style: `top:${y}px;left:${left}px`, 'data-id': c.id,
       title: `${c.author === 'user' ? 'Your comment' : `${c.severity} · flagged by ${whoLabel(c)}`}: ${c.body.slice(0, 140)}`,
       onclick: (e) => { e.stopPropagation(); select(c.id, { card: true }); openPopover([c.id], e.currentTarget); },
-    }, whoLabel(c)));
+    }, c.status === 'addressed' ? `✅ ${whoLabel(c)}` : whoLabel(c)));
   }
   // card order: general first, then document order, lost anchors last
   ui.order = [...ui.loc.entries()].sort((a, b) => a[1].top - b[1].top || Number(a[0].slice(1)) - Number(b[0].slice(1))).map(([id]) => id);
@@ -591,7 +600,7 @@ function renderCard(c, where) {
   const head = h('div', { class: 'card-head' },
     h('span', { class: `pill sev sev-${s}` }, c.author === 'user' ? 'You' : c.severity),
     c.reviewers.length ? h('span', { class: 'reviewers', title: 'Flagged by' }, c.reviewers.join(', ')) : null,
-    c.status !== 'open' ? h('span', { class: 'pill' }, c.status) : null,
+    c.status !== 'open' ? h('span', { class: `pill st-${c.status}` }, c.status === 'addressed' ? '✅ addressed' : c.status) : null,
     h('span', { class: 'pill', title: `Created in round ${c.round}` }, `R${c.round}`),
     h('span', { class: 'id', title: 'Show in document', onclick: () => select(c.id, { doc: true }) }, `#${c.id.slice(1)}`));
   card.append(head, quoteBlock(c), h('div', { class: 'body', html: inline(c.body) }));
@@ -793,7 +802,12 @@ async function sendForm() {
   f.sending = true;
   try {
     if (f.kind === 'new') {
+      const listEmpty = !ui.data.review.comments.some(passes);
       const c = await api('POST', '/api/comments', { anchor: f.anchor, body: text });
+      // The author's own comment waits for Claude, which the filter the list starts on leaves out. With
+      // nothing else in the list (always so for the first comment, which brings the list up) the list
+      // moves to where the comment is; a list the author is working through stays as it is.
+      if (listEmpty && !passes(c)) { ui.status = 'waiting'; ui.sev.clear(); ui.reviewer = ''; }
       ui.selected = c.id;
       ui.form = null;
       closePopover();
@@ -1068,7 +1082,7 @@ $('#round-select').addEventListener('change', (e) => {
 });
 $('#status-filter').addEventListener('change', (e) => { ui.status = e.target.value; render(); });
 $('#reviewer-filter').addEventListener('change', (e) => { ui.reviewer = e.target.value; render(); });
-$('#new-general').addEventListener('click', (e) => newComment({ kind: 'article' }, e.target.getBoundingClientRect()));
+for (const id of ['#new-general', '#new-general-top']) $(id).addEventListener('click', (e) => newComment({ kind: 'article' }, e.target.getBoundingClientRect()));
 $('#approve-all').addEventListener('click', approveAll);
 $('#help-btn').addEventListener('click', () => { $('#help').hidden = false; });
 $('#help').addEventListener('click', () => { $('#help').hidden = true; });

@@ -7,10 +7,10 @@ Part of [CoMage](../README.md).
 Whenever a Claude session needs you, CoMage runs:
 
 ```
-notifyme '<project name> - <session name>' 'needs attention'
+notifyme 'Claude needs you' '<project name> - <session name>'
 ```
 
-a title and a message, two arguments: for example `notifyme 'comage - auth refactor' 'needs attention'`.
+a title and a message, two arguments: for example `notifyme 'Claude needs you' 'comage - auth refactor'`.
 What `notifyme` does is up to you: ping your phone, post to a chat, show a desktop notification, play a
 sound. CoMage only calls it.
 
@@ -45,7 +45,9 @@ It has to be a program on the `PATH` Claude Code was started with. A shell alias
 One wait can show up as more than one of these (a question may also show as a permission prompt): the
 same session does not notify again within 10 seconds.
 
-## The title
+## The message
+
+The title is always `Claude needs you`. The message names the project and the session:
 
 - **Project name**: the name of the repository's folder (the main working tree's, for a worktree), or of
   the session's folder outside a repository.
@@ -53,8 +55,8 @@ same session does not notify again within 10 seconds.
   A renamed session gets its new name from your next prompt on. Before the session has a title, the first
   eight characters of its id.
 
-The title and the message are passed as two arguments, so quotes and `$` in a title reach `notifyme` as
-they are. The message is always `needs attention`.
+The title and the message are passed as two arguments, so quotes and `$` in a session's title reach
+`notifyme` as they are.
 
 Limits:
 

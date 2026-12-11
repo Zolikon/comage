@@ -1,7 +1,7 @@
 // Attention: whenever the session waits on the person, the person's own `notifyme` command is run with a
 // title and a message, two arguments:
 //
-//   notifyme '<project name> - <session name>' 'needs attention'
+//   notifyme 'Claude needs you' '<project name> - <session name>'
 //
 // `notifyme` is the person's to write (a script on their PATH that pings a phone, a chat, the desktop):
 // this mod only calls it. Where it is not on the PATH nothing happens and nothing is said, so the hook is
@@ -28,19 +28,19 @@ const REPEAT_MS = 10_000
 const TIMEOUT_MS = 10_000
 // Notification kinds that mean the person is waited on. Not `idle_prompt`: the turn's end said so already.
 const WAITING = new Set(['permission_prompt', 'elicitation_dialog'])
-const MESSAGE = 'needs attention'
+const TITLE = 'Claude needs you'
 // `$1` and `$2` are the title and the message, handed over as arguments. A missing `notifyme` is not an error.
 const IF_THERE = 'command -v notifyme >/dev/null 2>&1 || exit 0; exec notifyme "$1" "$2"'
 
 // Somebody is there to come back: any interactive session. Not a `-p` run.
 let isOn = false
 let title: string | undefined
-let last = { title: '', at: -Infinity }
+let last = { message: '', at: -Infinity }
 
 const nameOf = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
 
 // Declared at the top of the file: the engine follows `$` only into such functions.
-async function titleOf($: EngineInterface): Promise<string> {
+async function messageOf($: EngineInterface): Promise<string> {
   const repo = await $.session.repo().catch(() => null)
   const project = nameOf(repo?.root ?? (await $.session.root()))
   const session = title || (await $.session.id()).slice(0, 8)
@@ -51,12 +51,12 @@ async function titleOf($: EngineInterface): Promise<string> {
 async function attention($: EngineInterface): Promise<void> {
   try {
     if (!isOn) return
-    const heading = await titleOf($)
+    const message = await messageOf($)
     const now = await $.clock.now()
-    if (heading === last.title && now - last.at < REPEAT_MS) return
-    last = { title: heading, at: now }
+    if (message === last.message && now - last.at < REPEAT_MS) return
+    last = { message, at: now }
     // Not awaited: the session goes on while the command runs, and its end, or failure, is not looked at.
-    $.process.run(['sh', '-c', IF_THERE, 'sh', heading, MESSAGE], { timeoutMs: TIMEOUT_MS }).catch(() => undefined)
+    $.process.run(['sh', '-c', IF_THERE, 'sh', TITLE, message], { timeoutMs: TIMEOUT_MS }).catch(() => undefined)
   } catch {
     // Saying nothing is the failure.
   }

@@ -12,7 +12,7 @@ session easier to work in.
 | **ReWriter opens by itself** | Right after Claude writes a spec, plan or article draft, it is told to open it in ReWriter before asking you to read it in chat. | a hook on the Write tool | [guide/reminder.md](guide/reminder.md) |
 | **Status line** | While a review is open, a line under the prompt says so, with links to the review and to closing it. | a line under the prompt, terminal only | [guide/status-line.md](guide/status-line.md) |
 | **`/sh`** | A shell command in the session's folder whose output is shown to you and not sent to Claude. | the `/sh` command | [guide/sh.md](guide/sh.md) |
-| **Attention notifications** | Whenever the session waits on you, your own `notifyme <title> <message>` command is run, the title naming the project and the session. Silent until you define `notifyme`. | hooks on the turn's end, questions and permission prompts | [guide/notify.md](guide/notify.md) |
+| **Attention notifications** | Whenever the session waits on you, your own `notifyme <title> <message>` command is run: `Claude needs you`, and the project and session name. Silent until you define `notifyme`. | hooks on the turn's end, questions and permission prompts | [guide/notify.md](guide/notify.md) |
 
 ## Contents
 

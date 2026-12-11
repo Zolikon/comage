@@ -39,7 +39,7 @@ function world(on: any) {
 
 const INTERACTIVE = { surface: 'desktop', isInteractive: true }
 const start = ($: any, where: object = INTERACTIVE) => $.session.start({ cwd: '/work/comage', ...where })
-const titles = (w: ReturnType<typeof world>) => w.runs.map(r => r.argv[4])
+const messages = (w: ReturnType<typeof world>) => w.runs.map(r => r.argv[5])
 const stop = ($: any, more: object = {}) =>
   $.classic.Stop({ stop_hook_active: false, background_tasks: [], session_crons: [], ...more })
 
@@ -50,14 +50,14 @@ test("the turn's end: notifyme is run with the project and the session's title, 
   await stop($)
 
   expect(w.runs.length).toBe(1)
-  // `notifyme <title> <message>`, each one argument, so nothing in a title is read by the shell
+  // `notifyme <title> <message>`, each one argument, so nothing in a session's title is read by the shell
   expect(w.runs[0]!.argv).toEqual([
     'sh',
     '-c',
     'command -v notifyme >/dev/null 2>&1 || exit 0; exec notifyme "$1" "$2"',
     'sh',
+    'Claude needs you',
     'comage - user input',
-    'needs attention',
   ])
   expect(w.runs[0]!.init?.timeoutMs).toBe(10000)
 })
@@ -73,7 +73,7 @@ test('the title the session started with, a newer one from a later prompt, and t
   await w.clock.advance(20_000)
   await stop($)
 
-  expect(titles(w)).toEqual(['comage - 01234567', 'comage - first', 'comage - renamed'])
+  expect(messages(w)).toEqual(['comage - 01234567', 'comage - first', 'comage - renamed'])
 })
 
 test("outside a repository the project is the session's folder", async ($, on) => {
@@ -84,7 +84,7 @@ test("outside a repository the project is the session's folder", async ($, on) =
   await $.classic.UserPromptSubmit({ prompt: 'hi', session_title: 's' })
   await stop($)
 
-  expect(titles(w)).toEqual(['notes - s'])
+  expect(messages(w)).toEqual(['notes - s'])
 })
 
 test('a permission prompt and an MCP question notify; other notifications do not', async ($, on) => {

@@ -12,7 +12,6 @@ session easier to work in.
 | **ReWriter opens by itself** | Right after Claude writes a spec, plan or article draft, it is told to open it in ReWriter before asking you to read it in chat. | a hook on the Write tool | [guide/reminder.md](guide/reminder.md) |
 | **Status line** | While a review is open, a line under the prompt says so, with links to the review and to closing it. | a line under the prompt, terminal only | [guide/status-line.md](guide/status-line.md) |
 | **`/sh`** | A shell command in the session's folder whose output is shown to you and not sent to Claude. | the `/sh` command | [guide/sh.md](guide/sh.md) |
-| **Attention notifications** | Whenever the session waits on you, your own `notifyme <title> <message>` command is run: `Claude needs you`, and the project and session name. Silent until you define `notifyme`. | hooks on the turn's end, questions and permission prompts | [guide/notify.md](guide/notify.md) |
 
 ## Contents
 
@@ -62,7 +61,7 @@ Requires Node 22. There is nothing to `npm install`.
 | `agents/reviewer.md` | the subagent every reviewer runs as: review rules, output format, read-only tools |
 | `bin/rewriter` | CLI launcher, on Claude's `PATH` while the plugin is enabled |
 | `rewriter.mjs`, `lib/` | CLI, review model, local server, reviewer registry |
-| `hooks/` | what the plugin adds to Claude Code itself: the status line about a running review (`footer.tsx`), the reminder to open a document in ReWriter (`remind.ts`), the `/sh` command (`sh.ts`) and the attention notifications (`notify.ts`), loaded through `index.ts` |
+| `hooks/` | what the plugin adds to Claude Code itself: the status line about a running review (`footer.tsx`), the reminder to open a document in ReWriter (`remind.ts`) and the `/sh` command (`sh.ts`), loaded through `index.ts` |
 | `ui/` | browser UI |
 | `vendor/` | bundled `marked` (MIT), so no install step |
 | `guide/` | the guides this README links to, one for each part of the plugin |

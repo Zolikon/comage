@@ -1125,8 +1125,12 @@ function sendButton(label, done, body, { path = '/api/submit', cls = 'primary' }
 function openSubmitDialog() {
   if (readOnly()) return;
   const { toFix, left } = counts();
-  if (!toFix) return; // nothing to send: the button is off, and its tooltip says so
   if (holdForm()) return;
+  if (!toFix) {
+    // Nothing waits for Claude: the round can still go, carried by a general comment (lib/flow.mjs).
+    if (ui.flow?.send.general) openGeneralSendDialog(left);
+    return;
+  }
   closePopover(); closeForm();
   const note = h('textarea', { placeholder: 'Note for Claude about this round (optional)…' });
   const send = sendButton(`Send ${toFix} to Claude`, 'Sent to Claude', () => ({ mode: 'fix', note: note.value.trim() }));
@@ -1135,6 +1139,46 @@ function openSubmitDialog() {
     h('p', { class: 'muted' }, `${toFix} item(s) for Claude to act on.${left ? ` ${left} reviewer comment(s) have no decision and carry over.` : ''}`),
     note,
     h('div', { class: 'row' }, h('button', { onclick: closeSubmit }, 'Cancel'), send));
+}
+
+// Send with nothing waiting: a fresh document, say, where the author sees a problem with the whole of it
+// and has no passage to hang it on. A round must carry something, so a general comment is required. It is
+// saved as an ordinary whole-document comment (Claude answers it in its thread), and then the round goes.
+function openGeneralSendDialog(left) {
+  closePopover(); closeForm();
+  const body = h('textarea', { placeholder: 'General comment about the whole document…' });
+  const note = h('textarea', { placeholder: 'Note for Claude about this round (optional)…' });
+  const send = h('button', { class: 'primary', disabled: true, onclick: async () => {
+    const text = body.value.trim();
+    if (!text) return;
+    send.disabled = true;
+    try {
+      await api('POST', '/api/comments', { anchor: { kind: 'article' }, body: text });
+    } catch (e) { toast(e.message, true); send.disabled = false; return; }
+    try {
+      await api('POST', '/api/submit', { mode: 'fix', note: note.value.trim() });
+    } catch (e) {
+      // The comment is saved; sending again from here would save it twice. The page comes back with it
+      // waiting for Claude, and the ordinary "Send 1 to Claude" sends it.
+      closeSubmit();
+      toast(`Your comment is saved, but the round was not sent: ${e.message}`, true);
+      await load();
+      return;
+    }
+    closeSubmit();
+    toast('Sent to Claude');
+    await load();
+  } }, 'Send to Claude');
+  body.addEventListener('input', () => { send.disabled = !body.value.trim(); });
+  dlgGuard = () => (body.value.trim() ? 'Close this dialog? Your general comment is not saved.' : '');
+  showDialog(
+    h('h3', {}, `Send to Claude: round ${latest().n}`),
+    h('p', {}, 'There are no comments on the text yet. Write a general comment about the whole document to send this round.'),
+    body,
+    left ? h('p', { class: 'muted' }, `${left} reviewer comment(s) have no decision and carry over.`) : null,
+    note,
+    h('div', { class: 'row' }, h('button', { onclick: dismissDialog }, 'Cancel'), send));
+  body.focus();
 }
 
 // "Close ReWriter": the off switch. Nothing is sent, the review is kept, the server stops and this tab

@@ -196,3 +196,12 @@ test('the comment list is hidden while there is no comment, and comes up on the 
   // and back when the next round brings Claude's answers.
   assert.match(app, /latest\(\)\.n !== roundBefore && ui\.status === 'waiting'\) ui\.status = DEFAULT_STATUS/);
 });
+
+// Nothing waits for Claude (a fresh document, say), yet the author sees a problem with the whole of it: send
+// asks for a general comment, saves it as a whole-document comment, and then sends the round.
+test('the send dialog asks for a general comment when nothing waits', () => {
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  assert.match(app, /There are no comments on the text yet\. Write a general comment about the whole document to send this round\./);
+  assert.match(app, /api\('POST', '\/api\/comments', \{ anchor: \{ kind: 'article' \}/);
+  assert.match(app, /ui\.flow\?\.send\.general/);
+});

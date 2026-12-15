@@ -382,8 +382,9 @@ what you have answered (fixed, accepted, challenged, replied). A comment the aut
 that list, and its popover closes; it is under "Waiting for Claude" until they send the round. The
 severity pills above the list count what the status and reviewer filters show.
 **Send to Claude** shows the number of those items ("Send 2 to Claude") and opens a dialog with a note
-for the round; it is off while there are none, so a request that is not about a passage is made as a
-general comment.
+for the round. With none (a fresh document, say) it stays on and its dialog requires a general comment:
+that comment is saved like any other whole-document comment and is what the round sends, so it reaches you
+as an ordinary `user-comment`.
 **Approve document** is off while anything waits for Claude: the author sends it first, or deletes the
 comment or undoes the decision. Otherwise its dialog spells out what an approval means (the document
 exactly as it is on screen, no further changes, no comment acted on, including the reviewer comments

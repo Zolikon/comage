@@ -72,7 +72,8 @@ Each round ends with one of three buttons. The header highlights the one that is
 line under it says where the round stands ("Now: 2 item(s) waiting for Claude. Next: send them."):
 
 - **Send to Claude**: Claude acts on your comments and on your decisions about reviewer comments. The
-  button shows how many items there are, and is off while there is nothing to send.
+  button shows how many items there are. With nothing to send yet (say you see a problem with the whole
+  document straight away), it asks you for a general comment and sends that.
 - **AI review**: the reviewers you pick, each on the model you pick, read the document and post their
   findings. Nothing is fixed in that round; your own pending items wait for your next **Send to Claude**.
 - **Approve document**: you accept the document exactly as you see it now. Nothing more is changed, no

@@ -1148,13 +1148,15 @@ function openGeneralSendDialog(left) {
   closePopover(); closeForm();
   const body = h('textarea', { placeholder: 'General comment about the whole document…' });
   const note = h('textarea', { placeholder: 'Note for Claude about this round (optional)…' });
+  let sending = false; // while on its way, typing must not turn the button back on: that would save it twice
   const send = h('button', { class: 'primary', disabled: true, onclick: async () => {
     const text = body.value.trim();
-    if (!text) return;
+    if (!text || sending) return;
+    sending = true;
     send.disabled = true;
     try {
       await api('POST', '/api/comments', { anchor: { kind: 'article' }, body: text });
-    } catch (e) { toast(e.message, true); send.disabled = false; return; }
+    } catch (e) { toast(e.message, true); sending = false; send.disabled = false; return; }
     try {
       await api('POST', '/api/submit', { mode: 'fix', note: note.value.trim() });
     } catch (e) {
@@ -1169,11 +1171,13 @@ function openGeneralSendDialog(left) {
     toast('Sent to Claude');
     await load();
   } }, 'Send to Claude');
-  body.addEventListener('input', () => { send.disabled = !body.value.trim(); });
+  body.addEventListener('input', () => { send.disabled = sending || !body.value.trim(); });
   dlgGuard = () => (body.value.trim() ? 'Close this dialog? Your general comment is not saved.' : '');
   showDialog(
     h('h3', {}, `Send to Claude: round ${latest().n}`),
-    h('p', {}, 'There are no comments on the text yet. Write a general comment about the whole document to send this round.'),
+    // "No comments" only when it is so; after an AI review, say, the cards are on screen, just not waiting.
+    h('p', {}, ui.data.review.comments.length ? 'Nothing is waiting for Claude yet.' : 'There are no comments on the text yet.',
+      ' Write a general comment about the whole document to send this round.'),
     body,
     left ? h('p', { class: 'muted' }, `${left} reviewer comment(s) have no decision and carry over.`) : null,
     note,

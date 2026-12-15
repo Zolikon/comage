@@ -201,7 +201,19 @@ test('the comment list is hidden while there is no comment, and comes up on the 
 // asks for a general comment, saves it as a whole-document comment, and then sends the round.
 test('the send dialog asks for a general comment when nothing waits', () => {
   const app = readFileSync(join(UI, 'app.js'), 'utf8');
-  assert.match(app, /There are no comments on the text yet\. Write a general comment about the whole document to send this round\./);
+  assert.match(app, /There are no comments on the text yet\./);
+  assert.match(app, /' Write a general comment about the whole document to send this round\.'/);
   assert.match(app, /api\('POST', '\/api\/comments', \{ anchor: \{ kind: 'article' \}/);
   assert.match(app, /ui\.flow\?\.send\.general/);
+});
+
+test('the general-comment send: honest copy, one comment per send, and help that says so', () => {
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  const html = readFileSync(join(UI, 'index.html'), 'utf8');
+  // the "no comments" line only when there are none; otherwise it says nothing waits
+  assert.match(app, /Nothing is waiting for Claude yet\./);
+  // typing while the send is on its way must not turn the button back on
+  assert.match(app, /send\.disabled = sending \|\| !body\.value\.trim\(\)/);
+  assert.doesNotMatch(html, /off while there is nothing to send/);
+  assert.match(html, /asks for a general comment/);
 });

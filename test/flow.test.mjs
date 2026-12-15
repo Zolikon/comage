@@ -32,7 +32,7 @@ test('items waiting for Claude: send is next, approval is blocked', () => {
   const review = open(mine(), theirs({ decision: { type: 'approve' } }), theirs());
   const f = flowOf(review);
   assert.equal(f.primary, 'send');
-  assert.deepEqual(f.send, { label: 'Send 2 to Claude', disabled: false, title: 'Hand your comments and decisions to Claude to fix' });
+  assert.deepEqual(f.send, { label: 'Send 2 to Claude', disabled: false, general: false, title: 'Hand your comments and decisions to Claude to fix' });
   assert.deepEqual(f.approve, { disabled: true, title: '2 item(s) are waiting for Claude. Send them first, or delete them / undo the decisions.' });
   assert.equal(approveBlock(review), f.approve.title);
   assert.equal(text(f), 'Now: 2 item(s) waiting for Claude. Next: send them. Claude fixes and opens the next round. 1 reviewer comment(s) still need your decision.');
@@ -47,7 +47,7 @@ test('only undecided reviewer comments: deciding is next, no button is highlight
   const review = open(theirs(), theirs(), theirs({ decision: { type: 'ignore' } }));
   const f = flowOf(review);
   assert.equal(f.primary, null);
-  assert.deepEqual(f.send, { label: 'Send to Claude', disabled: true, title: 'Nothing to send yet' });
+  assert.deepEqual(f.send, { label: 'Send to Claude', disabled: false, general: true, title: 'Send a general comment about the whole document to Claude' });
   assert.deepEqual(f.approve, { disabled: false, title: 'Final as it is now: nothing more is changed and no comment is acted on' });
   assert.equal(approveBlock(review), '');
   assert.equal(text(f), 'Now: 2 reviewer comment(s) need your decision. Next: decide on each, then send to Claude.');
@@ -58,8 +58,8 @@ test('only undecided reviewer comments: deciding is next, no button is highlight
 test('reviewer comments set aside for now ask for nothing: approval is next, and the line says they are there', () => {
   const f = flowOf(open(theirs({ decision: { type: 'ignore' } }), theirs({ decision: { type: 'ignore' } })));
   assert.equal(f.primary, 'approve');
-  assert.equal(f.send.disabled, true);
-  assert.equal(text(f), 'Now: nothing is waiting for Claude. Next: approve the document as it is now, or comment on the text to ask for changes. 2 reviewer comment(s) set aside for now.');
+  assert.deepEqual(f.send, { label: 'Send to Claude', disabled: false, general: true, title: 'Send a general comment about the whole document to Claude' });
+  assert.equal(text(f), 'Now: nothing is waiting for Claude. Next: approve the document as it is now, comment on the text, or send a general comment to ask for changes. 2 reviewer comment(s) set aside for now.');
   assert.deepEqual(f.hint.find((p) => p.filter), { text: '2 reviewer comment(s) set aside for now.', filter: 'ignored' });
   assert.equal([f.undecided, f.ignored].join(), '0,2');
 });
@@ -86,13 +86,14 @@ test('a link in the line shows exactly the comments the line counts', () => {
 test('nothing pending: approval is next', () => {
   const f = flowOf(open(mine(answered), theirs({ status: 'resolved' })));
   assert.equal(f.primary, 'approve');
-  assert.deepEqual(f.send, { label: 'Send to Claude', disabled: true, title: 'Nothing to send yet: comment on the text to ask for changes' });
+  assert.deepEqual(f.send, { label: 'Send to Claude', disabled: false, general: true, title: 'Send a general comment about the whole document to Claude' });
   assert.equal(f.approve.disabled, false);
-  assert.equal(text(f), 'Now: nothing is waiting for Claude. Next: approve the document as it is now, or comment on the text to ask for changes.');
+  assert.equal(text(f), 'Now: nothing is waiting for Claude. Next: approve the document as it is now, comment on the text, or send a general comment to ask for changes.');
 });
 
 test('a review with no comments list is one with nothing pending', () => {
   assert.equal(flowOf({ rounds: [{ n: 1, status: 'open' }] }).primary, 'approve');
+  assert.equal(flowOf({ rounds: [{ n: 1, status: 'open' }] }).send.general, true); // a fresh document can be sent with a general comment
   assert.equal(approveBlock({ rounds: [{ n: 1, status: 'open' }] }), '');
 });
 

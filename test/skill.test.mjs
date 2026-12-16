@@ -17,7 +17,7 @@ const description = /^description: (.*)$/m.exec(skill)[1];
 test('skill description leads with the triggers and stays valid frontmatter', () => {
   assert.ok(description.length <= 1024, `description is ${description.length} chars`);
   assert.ok(!description.includes(': '), 'a ": " would break the unquoted YAML value');
-  assert.match(description, /^Use whenever a markdown document needs the user's review/);
+  assert.match(description, /^Use whenever a markdown or HTML document needs the user's review/);
   for (const phrase of ['right after you write', 'role-based reviewers', 'review it with a DBA and a security reviewer', '/rewriter', 'Not for READMEs']) {
     assert.ok(description.includes(phrase), `missing: ${phrase}`);
   }
@@ -36,10 +36,20 @@ test('every command in the skill table exists in the CLI, and the flow uses requ
   assert.match(skill, /`wait` you started earlier exits/);
 });
 
+test('the skill and the guides say what is different about a page of HTML', () => {
+  assert.match(skill, /^## HTML documents/m);
+  const section = skill.slice(skill.indexOf('## HTML documents')).split(/^## /m)[1];
+  assert.match(section, /"kind": "element"/); // how a chart or an image is commented on
+  assert.match(section, /self-contained/);
+  assert.match(doc('guide/rewriter.md'), /^## HTML documents/m);
+  assert.match(doc('guide/reminder.md'), /HTML/);
+  assert.match(doc('README.md'), /markdown or HTML document/);
+});
+
 test('plugin and package versions match', () => {
   const v = (f) => JSON.parse(readFileSync(join(ROOT, f), 'utf8')).version;
-  assert.equal(v('.claude-plugin/plugin.json'), '1.15.0');
-  assert.equal(v('package.json'), '1.15.0');
+  assert.equal(v('.claude-plugin/plugin.json'), '2.0.0');
+  assert.equal(v('package.json'), '2.0.0');
 });
 
 test('the skill is safe for parallel sessions: JSON goes over stdin, and a round held elsewhere is left alone', () => {

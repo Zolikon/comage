@@ -5,11 +5,12 @@ import { resolve } from 'node:path';
 import * as m from './lib/model.mjs';
 import { listReviewers } from './lib/reviewers.mjs';
 
-const USAGE = `ReWriter — local review rounds for markdown documents (articles, specs, plans, ...)
+const USAGE = `ReWriter — local review rounds for markdown and HTML documents (articles, specs, plans, reports, ...)
 
   rewriter <command> <document> [options]
 
-  <document> is a markdown file, or a directory (meaning its index.md).
+  <document> is a markdown or HTML file, or a directory (meaning its index.md, or its index.html if it has
+  no index.md).
 
   init      [--type article|spec|plan|...]   start a review (round 1, preparing)
   add       --severity S --body B [--quote Q [--prefix P] [--suffix X]]

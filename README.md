@@ -7,9 +7,9 @@ session easier to work in.
 
 | Capability | What it does | How it reaches you | Guide |
 |---|---|---|---|
-| **ReWriter** | PR-style review rounds for a markdown document in a local browser UI. You comment where the problem is and decide, Claude fixes and answers in each thread, round after round until you approve. | the `/comage:rewriter` skill, and a local server with a browser UI | [guide/rewriter.md](guide/rewriter.md) |
+| **ReWriter** | PR-style review rounds for a markdown or HTML document in a local browser UI. You comment where the problem is and decide, Claude fixes and answers in each thread, round after round until you approve. | the `/comage:rewriter` skill, and a local server with a browser UI | [guide/rewriter.md](guide/rewriter.md) |
 | **Reviewers** | A review panel on any round: each reviewer is a read-only subagent on the model you pick, and its findings arrive as comments with a severity. Libraries of reviewers for you and for the project. | the `comage:reviewer` agent, `reviewers.json` libraries | [guide/reviewers.md](guide/reviewers.md) |
-| **ReWriter opens by itself** | Right after Claude writes a spec, plan or article draft, it is told to open it in ReWriter before asking you to read it in chat. | a hook on the Write tool | [guide/reminder.md](guide/reminder.md) |
+| **ReWriter opens by itself** | Right after Claude writes a spec, plan, article draft or a page such as a report, it is told to open it in ReWriter before asking you to read it in chat. | a hook on the Write tool | [guide/reminder.md](guide/reminder.md) |
 | **Status line** | While a review is open, a line under the prompt says so, with links to the review and to closing it. | a line under the prompt, terminal only | [guide/status-line.md](guide/status-line.md) |
 | **`/sh`** | A shell command in the session's folder whose output is shown to you and not sent to Claude. | the `/sh` command | [guide/sh.md](guide/sh.md) |
 
@@ -62,7 +62,7 @@ Requires Node 22. There is nothing to `npm install`.
 | `bin/rewriter` | CLI launcher, on Claude's `PATH` while the plugin is enabled |
 | `rewriter.mjs`, `lib/` | CLI, review model, local server, reviewer registry |
 | `hooks/` | what the plugin adds to Claude Code itself: the status line about a running review (`footer.tsx`), the reminder to open a document in ReWriter (`remind.ts`) and the `/sh` command (`sh.ts`), loaded through `index.ts` |
-| `ui/` | browser UI |
+| `ui/` | browser UI: the page (`app.js`), and for an HTML document the sandboxed frame it is shown in (`htmlview.js`) and the script that works inside it (`frame.js`) |
 | `vendor/` | bundled `marked` (MIT), so no install step |
 | `guide/` | the guides this README links to, one for each part of the plugin |
 | `test/` | `npm test` |

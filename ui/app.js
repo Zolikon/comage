@@ -1,6 +1,7 @@
-import { normalizeWs, findQuote, makeTextAnchor, pageTitle } from '/lib/text.mjs';
+import { normalizeWs, findQuote, locateQuote, makeTextAnchor, pageTitle } from '/lib/text.mjs';
 import { stageOf, initials, hues, elapsed, stepAt, REVIEW_STEPS } from '/lib/stage.mjs';
 import { flowOf, pendingCounts, ignoredForNow, closeQuestion, matchesStatus, reactionsFor, DEFAULT_STATUS } from '/lib/flow.mjs';
+import { createHtmlView } from '/ui/htmlview.js';
 
 const SEVS = ['BLOCKER', 'MAJOR', 'MINOR', 'NITPICK'];
 const SEV_RANK = { USER: 0, NITPICK: 1, MINOR: 2, MAJOR: 3, BLOCKER: 4 };
@@ -16,6 +17,8 @@ const ui = {
   selected: null, form: null, // form: { id, kind: comment|new|edit, text, anchor? (new), orig? (comment, edit) }
   plain: '', order: [], loc: new Map(), snapCache: new Map(), hoverBlock: null, selAnchor: null,
 };
+// The document on screen is a page of HTML, shown in a frame (htmlView), and not markup in #doc.
+const isHtml = () => ui.view?.format === 'html';
 
 // ---------- helpers ----------
 function h(tag, attrs = {}, ...kids) {
@@ -414,7 +417,7 @@ function render() {
   banner.className = [info ? 'info' : '', withClaude ? 'busy' : ''].join(' ').trim();
 
   renderStage(stage);
-  if (stage) return; // nothing of the document is on screen
+  if (stage) { htmlView.leave(); return; } // nothing of the document is on screen
 
   renderChips();
   renderDoc();
@@ -446,6 +449,11 @@ function renderChips() {
 }
 
 function renderDoc() {
+  document.body.classList.toggle('doc-html', isHtml());
+  if (isHtml()) { renderHtmlDoc(); return; }
+  htmlView.clear();
+  $('#bubbles').style.transform = '';
+  plusBtn.style.pointerEvents = '';
   const scroll = wrapEl.scrollTop;
   docEl.innerHTML = ui.view?.html || '';
   for (const a of docEl.querySelectorAll('a[href]')) { a.target = '_blank'; a.rel = 'noopener'; }
@@ -479,6 +487,106 @@ function renderDoc() {
   renderBubbles();
 }
 
+// ---------- a page of HTML under review ----------
+// The page lives in a frame that ReWriter's page cannot look into. What is known of it: its text
+// (htmlView.plain), from which the passages are worked out here as for markdown, and, once it has answered,
+// where the marks are (htmlView.places).
+const htmlView = createHtmlView($('#frame'), {
+  text() { if (docShown()) { locateInHtml(); renderBubbles(); renderSidebarIfNew(); } },
+  layout({ scrolled, moved }) {
+    if (!docShown()) return;
+    if (scrolled) $('#sel-btn').hidden = true;
+    if (moved) { placeInHtml(); renderBubbles(); renderSidebarIfNew(); } else shiftBubbles();
+    if (!$('#popover').hidden && popAnchorEl) position($('#popover'), popAnchorEl);
+    hidePlus();
+  },
+  hover(block) {
+    if (readOnly()) return;
+    ui.hoverBlock = block;
+    const at = htmlView.onScreen(block.rect);
+    const wrap = wrapEl.getBoundingClientRect();
+    plusBtn.style.top = `${Math.max(at.top - wrap.top, 2)}px`;
+    plusBtn.style.left = `${Math.max(at.left - wrap.left - 30, 2)}px`;
+    plusBtn.style.opacity = 1;
+    plusBtn.style.pointerEvents = '';
+  },
+  // Also said when the mouse goes from the page onto the "+" itself, which lies over it.
+  leave() { setTimeout(() => { if (!plusBtn.matches(':hover')) hidePlus(); }, 60); },
+  selection(sel) {
+    ui.htmlSel = sel;
+    const btn = $('#sel-btn');
+    ui.selAnchor = readOnly() ? null : selectionAnchor();
+    if (!ui.selAnchor) { btn.hidden = true; return; }
+    ui.lastRect = selectionRect();
+    btn.style.left = `${Math.min(ui.lastRect.right + 4, window.innerWidth - 100)}px`;
+    btn.style.top = `${Math.min(ui.lastRect.bottom + 4, window.innerHeight - 40)}px`;
+    btn.hidden = false;
+  },
+  click(ids, rect) {
+    const known = ids.filter((id) => ui.loc.has(id) && byId(id));
+    if (!known.length) return;
+    select(known[0], { card: true });
+    ui.lastRect = htmlView.onScreen(rect);
+    openPopover(known, liveRect(() => htmlView.onScreen(htmlView.places.get(known[0])?.rect || rect)));
+  },
+  down({ onMark }) { if (!onMark) pressedOutside(); },
+  // As if it had been pressed here, where all of ReWriter's keys are handled.
+  key: ({ key, repeat }) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true })),
+  hidden() { toast('This passage is in a part of the page that is not shown right now, such as a closed tab or menu. Open it to see the passage.', true); },
+});
+// Over the page an unseen "+" would still take the clicks meant for what is under it.
+function hidePlus() { plusBtn.style.opacity = 0; plusBtn.style.pointerEvents = 'none'; ui.hoverBlock = null; }
+const docShown = () => isHtml() && !mainEl.hidden && ui.view.frame === htmlView.src;
+// Stands in for an element where the popover is to stay beside something that has none in this page.
+const liveRect = (rect) => ({ isConnected: true, getBoundingClientRect: rect });
+
+function renderHtmlDoc() {
+  docEl.replaceChildren();
+  htmlView.show(ui.view.frame);
+  locateInHtml();
+  renderBubbles();
+}
+
+// Finds the comments in the page's text and has them marked. Until the page has said what its text is, and
+// while it is still loading, nothing is lost: a passage may be yet to come.
+function locateInHtml() {
+  const { plain, complete } = htmlView;
+  ui.plain = plain || '';
+  ui.loc = new Map();
+  const marks = [];
+  for (const c of ui.data.review.comments.filter(passes)) {
+    const mark = { id: c.id, sev: sevKey(c), addressed: c.status === 'addressed', active: c.id === ui.selected };
+    const missing = complete ? 'lost' : 'pending';
+    if (c.anchor.kind === 'text') {
+      const hit = plain === null ? null : locateQuote(plain, c.anchor);
+      ui.loc.set(c.id, hit ? { kind: 'text', at: hit.start } : { kind: missing });
+      if (hit) marks.push({ ...mark, start: hit.start, end: hit.end });
+    } else if (c.anchor.kind === 'element') {
+      ui.loc.set(c.id, { kind: 'element', missing });
+      marks.push({ ...mark, element: { tag: c.anchor.tag, key: c.anchor.key, quote: c.anchor.quote } });
+    } else ui.loc.set(c.id, { kind: 'article' });
+  }
+  ui.htmlMarks = marks;
+  htmlView.mark(marks);
+  placeInHtml();
+}
+// What the page has answered: where each mark is, and which element is not there (any more).
+function placeInHtml() {
+  for (const [id, l] of ui.loc) {
+    const p = htmlView.places.get(id);
+    l.rect = p?.rect || null;
+    if (!p || l.missing === undefined) continue;
+    l.kind = p.found ? 'element' : l.missing;
+    l.at = p.at;
+  }
+}
+// The page moves on its own (a clock ticks, a chart draws itself): the cards are drawn again only when that
+// changes what they say or their order.
+let sidebarKey = null;
+const sidebarState = () => JSON.stringify(ui.order.map((id) => [id, ui.loc.get(id)?.kind === 'lost']));
+function renderSidebarIfNew() { if (sidebarState() !== sidebarKey) renderSidebar(); }
+function shiftBubbles() { $('#bubbles').style.transform = `translateY(${-htmlView.scroll.y}px)`; }
+
 function targetFor(id) {
   const l = ui.loc.get(id);
   if (!l || l.kind === 'lost') return null;
@@ -495,13 +603,21 @@ function renderBubbles() {
   layer.replaceChildren();
   const items = [];
   for (const [id, l] of ui.loc) {
-    const el = targetFor(id);
     const c = byId(id);
+    if (isHtml()) {
+      // Cards go by where a passage stands in the text; a bubble goes where it shows, if it does.
+      l.top = l.kind === 'lost' ? Infinity : (l.kind === 'article' ? -1 : l.at ?? Infinity);
+      if (l.kind === 'article') items.push({ c, top: 12 });
+      else if (l.rect && l.kind !== 'lost') items.push({ c, top: l.rect.top });
+      continue;
+    }
+    const el = targetFor(id);
     l.top = el ? topOf(el) : (l.kind === 'lost' ? Infinity : -1);
     if (el) items.push({ c, top: l.top });
   }
   items.sort((a, b) => a.top - b.top || Number(a.c.id.slice(1)) - Number(b.c.id.slice(1)));
-  const left = docEl.offsetLeft + docEl.offsetWidth + 16;
+  if (isHtml()) shiftBubbles();
+  const left = isHtml() ? $('#frame').offsetWidth + 8 : docEl.offsetLeft + docEl.offsetWidth + 16;
   let last = -Infinity;
   for (const { c, top } of items) {
     const y = Math.max(top, last + 30);
@@ -510,7 +626,13 @@ function renderBubbles() {
       class: `bubble sev-${sevKey(c)}${c.status === 'addressed' ? ' addressed' : ''}${c.id === ui.selected ? ' rw-active' : ''}`,
       style: `top:${y}px;left:${left}px`, 'data-id': c.id,
       title: `${c.author === 'user' ? 'Your comment' : `${c.severity} · flagged by ${whoLabel(c)}`}: ${c.body.slice(0, 140)}`,
-      onclick: (e) => { e.stopPropagation(); select(c.id, { card: true }); openPopover([c.id], e.currentTarget); },
+      onclick: (e) => {
+        e.stopPropagation();
+        const bubble = e.currentTarget;
+        select(c.id, { card: true });
+        // Beside a page of HTML the bubbles are drawn again whenever it moves: the popover follows the one of this comment.
+        openPopover([c.id], isHtml() ? liveRect(() => (layer.querySelector(`[data-id="${c.id}"]`) || bubble).getBoundingClientRect()) : bubble);
+      },
     }, c.status === 'addressed' ? `✅ ${whoLabel(c)}` : whoLabel(c)));
   }
   // card order: general first, then document order, lost anchors last
@@ -544,6 +666,7 @@ async function approveAll() {
 }
 
 function renderSidebar() {
+  sidebarKey = sidebarState();
   const n = readOnly() ? 0 : undecidedShown().length;
   const allBtn = $('#approve-all');
   allBtn.hidden = !n;
@@ -869,7 +992,13 @@ function select(id, { doc = false, card = false, keepPopover = false } = {}) {
   if (!keepPopover && !$('#popover').hidden && $('#popover').dataset.ids !== id) closePopover();
   for (const el of document.querySelectorAll('.rw-active')) el.classList.remove('rw-active');
   for (const el of document.querySelectorAll(`[data-ids~="${id}"], .card[data-id="${id}"], .bubble[data-id="${id}"]`)) el.classList.add('rw-active');
-  if (doc) {
+  if (isHtml()) {
+    for (const k of ui.htmlMarks || []) k.active = k.id === id;
+    htmlView.mark(ui.htmlMarks || []);
+    const kind = ui.loc.get(id)?.kind;
+    if (doc && kind === 'lost') toast('The quoted text is no longer in the document');
+    else if (doc) htmlView.go(kind === 'article' ? null : id);
+  } else if (doc) {
     const t = targetFor(id);
     if (t) {
       wrapEl.scrollTo({ top: Math.max(0, topOf(t) - wrapEl.clientHeight / 3), behavior: 'smooth' });
@@ -986,12 +1115,15 @@ function anchorFor(quoteRaw, est) {
   return best < 0 ? null : makeTextAnchor(ui.plain, best, best + quote.length);
 }
 function selectionAnchor() {
+  if (isHtml()) return ui.htmlSel && ui.plain ? makeTextAnchor(ui.plain, ui.htmlSel.start, ui.htmlSel.end) : null;
   const s = window.getSelection();
   if (!s || s.isCollapsed || !s.rangeCount) return null;
   const r = s.getRangeAt(0);
   if (!docEl.contains(r.commonAncestorContainer)) return null;
   return anchorFor(r.toString(), estimateStart(r.startContainer, r.startOffset));
 }
+// Where the selection is on screen.
+const selectionRect = () => (isHtml() ? htmlView.onScreen(ui.htmlSel.rect) : window.getSelection().getRangeAt(0).getBoundingClientRect());
 function newComment(anchor, rect) {
   if (readOnly() || !anchor || holdForm()) return;
   ui.form = { id: null, kind: 'new', text: '', anchor, focus: 'pop' };
@@ -1016,7 +1148,10 @@ function blockAnchor(block) {
 const plusBtn = h('button', { class: 'rw-plus', title: 'Comment on this block' }, '+');
 plusBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  if (ui.hoverBlock) newComment(blockAnchor(ui.hoverBlock), ui.hoverBlock.getBoundingClientRect());
+  const b = ui.hoverBlock;
+  if (!b) return;
+  if (isHtml()) newComment(b.element ? { kind: 'element', ...b.element } : makeTextAnchor(ui.plain, b.span.start, b.span.end), htmlView.onScreen(b.rect));
+  else newComment(blockAnchor(b), b.getBoundingClientRect());
 });
 $('#bubbles').after(plusBtn);
 plusBtn.style.position = 'absolute';
@@ -1030,16 +1165,19 @@ docEl.addEventListener('mouseover', (e) => {
   plusBtn.style.left = `${docEl.offsetLeft - 34}px`;
   plusBtn.style.opacity = 1;
 });
+// Beside the page, and over the bubbles, the wheel scrolls the page, as it does beside a markdown document.
+wrapEl.addEventListener('wheel', (e) => { if (isHtml()) { const u = e.deltaMode === 1 ? 16 : 1; htmlView.wheel(e.deltaX * u, e.deltaY * u); } }, { passive: true });
 wrapEl.addEventListener('mouseleave', () => { plusBtn.style.opacity = 0; ui.hoverBlock = null; });
 
 document.addEventListener('mouseup', (e) => {
   if (e.target.closest('#sel-btn, #popover, #sidebar, header, #editor')) return;
+  if (isHtml()) { $('#sel-btn').hidden = true; return; } // a selection in the page is told by the page
   setTimeout(() => {
     const btn = $('#sel-btn');
     const a = readOnly() ? null : selectionAnchor();
     ui.selAnchor = a;
     if (!a) { btn.hidden = true; return; }
-    const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
+    const rect = selectionRect();
     ui.lastRect = rect;
     btn.style.left = `${rect.right + 4}px`;
     btn.style.top = `${rect.bottom + 4}px`;
@@ -1062,10 +1200,12 @@ docEl.addEventListener('click', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('#popover, .bubble, #doc [data-ids], #sel-btn, .rw-plus, #editor, #ask') && !$('#popover').hidden) {
-    if (!(ui.form && ui.form.focus === 'pop' && (ui.form.text || ui.form.big))) { closePopover(); if (ui.form?.focus === 'pop') { ui.form = null; hideBig(); } }
-  }
+  if (!e.target.closest('#popover, .bubble, #doc [data-ids], #sel-btn, .rw-plus, #editor, #ask')) pressedOutside();
 });
+function pressedOutside() {
+  if ($('#popover').hidden) return;
+  if (!(ui.form && ui.form.focus === 'pop' && (ui.form.text || ui.form.big))) { closePopover(); if (ui.form?.focus === 'pop') { ui.form = null; hideBig(); } }
+}
 wrapEl.addEventListener('scroll', () => {
   $('#sel-btn').hidden = true;
   if (!$('#popover').hidden && popAnchorEl) position($('#popover'), popAnchorEl);
@@ -1622,7 +1762,7 @@ document.addEventListener('keydown', (e) => {
   if (!stageEl.hidden) return; // the stage is up: no comment is on screen to move to or decide on
   if (k === 'j') return move(1);
   if (k === 'k') return move(-1);
-  if (k === 'c') { const a = selectionAnchor(); if (a) { e.preventDefault(); newComment(a, window.getSelection().getRangeAt(0).getBoundingClientRect()); } return; }
+  if (k === 'c') { const a = selectionAnchor(); if (a) { e.preventDefault(); newComment(a, selectionRect()); } return; }
   if (!c) return;
   const worded = c.author === 'ai' && c.status === 'open' && c.decision?.type === 'comment'; // the author's words wait on it
   if (k === 'a') decide(id, 'approve');

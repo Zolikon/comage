@@ -26,9 +26,10 @@ const record = (s, document, over = {}) => ({
   pid: process.pid, port: s.port, url: s.url, document, startedAt: '2026-11-24T10:00:00.000Z', sessions: [], ...over,
 });
 
-test('docName: the file name, or the folder name for an index.md', () => {
+test('docName: the file name, or the folder name for an index.md or index.html', () => {
   assert.equal(docName('/a/b/auth.md'), 'auth.md');
   assert.equal(docName('/a/my-article/index.md'), 'my-article');
+  assert.equal(docName('/a/my-report/index.html'), 'my-report');
 });
 
 test('no registry directory yet: nothing is running', async () => {

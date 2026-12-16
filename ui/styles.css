@@ -91,6 +91,18 @@ aside#sidebar { border-left: 1px solid var(--line); background: var(--panel-2); 
 .no-comments aside#sidebar { display: none; }
 @media (max-width: 1000px) { main { grid-template-columns: 1fr; } aside#sidebar { border-left: 0; border-top: 1px solid var(--line); } }
 
+/* A page of HTML under review has the area to itself but for a strip for the bubbles, and scrolls inside its
+   frame. Behind a page that sets no background is what the browser puts there, not ReWriter's own colour. */
+#frame { display: none; }
+.doc-html #doc { display: none; }
+.doc-html #doc-wrap { display: flex; padding: 0; overflow: hidden; min-height: 60vh; }
+.doc-html #frame { display: flex; flex: 1; min-width: 0; margin-right: 128px; }
+.doc-html.no-comments #frame { margin-right: 0; }
+#frame iframe { flex: 1; width: 100%; border: 0; background: Canvas; }
+.doc-html .bubble { max-width: 112px; }
+.doc-html .rw-plus { background: var(--panel); z-index: 1; }
+body.dragging #frame iframe { pointer-events: none; } /* or the mouse is the page's as soon as it is over it */
+
 /* article typography */
 #doc h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 24px; }
 #doc h2 { font-size: 1.45rem; margin: 44px 0 12px; }

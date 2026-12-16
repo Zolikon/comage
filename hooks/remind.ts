@@ -1,5 +1,5 @@
-// Reminder: right after Claude writes a markdown document that is for the user to review (a spec, a plan,
-// a design document, an article draft), Claude is told to open it in ReWriter before asking the user to
+// Reminder: right after Claude writes a markdown or HTML document that is for the user to review (a spec, a
+// plan, a design document, an article draft, a generated report), Claude is told to open it in ReWriter before asking the user to
 // read it in chat. The skill's description alone asks for the same, but it is one voice among many: a
 // workflow that writes such a document usually says what comes next itself ("ask them to review the
 // plan"), and then the document is never opened. This is said at the moment it matters, once per document.
@@ -18,28 +18,36 @@ const BY_FOLDER: readonly (readonly [RegExp, string])[] = [
 ]
 // The word stands alone at the end of the name (`auth-spec.md`, `PLAN.md`), not inside one (`floorplan.md`).
 const BY_NAME: readonly (readonly [RegExp, string])[] = [
-  [/(^|[-_. ])(spec|specification)\.md$/i, 'a design spec'],
-  [/(^|[-_. ])plan\.md$/i, 'an implementation plan'],
-  [/(^|[-_. ])(design|proposal)\.md$|(^|[-_. ])(rfc|adr)([-_. ]\d[^/]*)?\.md$/i, 'a design document'],
-  [/(^|[-_. ])(article|draft)\.md$/i, 'an article draft'],
+  [/(^|[-_. ])(spec|specification)\.(md|html?)$/i, 'a design spec'],
+  [/(^|[-_. ])plan\.(md|html?)$/i, 'an implementation plan'],
+  [/(^|[-_. ])(design|proposal)\.(md|html?)$|(^|[-_. ])(rfc|adr)([-_. ]\d[^/]*)?\.(md|html?)$/i, 'a design document'],
+  [/(^|[-_. ])(article|draft)\.(md|html?)$/i, 'an article draft'],
 ]
+// What only a page of HTML is called or kept as: made to be looked at.
+const PAGE = /(^|\/)(reports?|mock-?ups?|wireframes?|prototypes?|presentations?|slides)\/|(^|[-_. /])(report|mock-?up|wireframe|prototype|presentation|slides|deck)\.html?$/i
+// Most HTML is source code. A page in one of these folders, or directly below one, is a part of a program.
+const SOURCE = /(^|\/)(src|app|apps|public|static|assets|templates?|views|pages|components|layouts|partials|includes|dist|build|out|www|web|ui|tests?|__tests__|fixtures|vendor|examples?)\/([^/]+\/)?$/i
 // Never a document for review, wherever it is: Claude's own files, review state, other people's packages,
 // and the files a project keeps about itself.
 const NOT_IN = /(^|\/)(\.claude|\.rewriter|\.git|\.github|node_modules)\//i
 const NOT_NAMED = /^(readme|changelog|changes|history|license|contributing|code_of_conduct|security|claude|agents|gemini|memory|skill|todo|notes?)(\.[\w-]+)?\.md$/i
-// A new markdown file of at least this many characters, with nothing in its path to say what it is, may
+// A new markdown file, or whole page of HTML, of at least this many characters, with nothing in its path to say what it is, may
 // still be a draft for the user: Claude is asked to decide.
 const LONG = 1500
+const WHOLE_PAGE = /^\s*(<!--[\s\S]*?-->\s*)*<(!doctype\s+html|html)\b/i // not a fragment or a template
 
-// What a path says the document is: a kind from the tables above, 'unknown' for a markdown file that says
+// What a path says the document is: a kind from the tables above, 'unknown' for a document that says
 // nothing, or undefined for a file that is never reviewed.
 function kindOf(path: string): string | undefined {
   const p = path.replace(/\\/g, '/')
   const name = p.slice(p.lastIndexOf('/') + 1)
-  if (!/\.md$/i.test(name) || NOT_IN.test(p) || NOT_NAMED.test(name)) return undefined
+  const isPage = /\.html?$/i.test(name)
+  if (!(isPage || /\.md$/i.test(name)) || NOT_IN.test(p) || NOT_NAMED.test(name)) return undefined
   const folder = p.slice(0, p.length - name.length)
   for (const [re, kind] of BY_NAME) if (re.test(name)) return kind
   for (const [re, kind] of BY_FOLDER) if (re.test(folder)) return kind
+  if (isPage && SOURCE.test(folder)) return undefined
+  if (isPage && PAGE.test(p)) return 'a page'
 
   return 'unknown'
 }
@@ -56,8 +64,8 @@ const sure = (path: string, kind: string, skill: string) =>
   'this file.'
 const maybe = (path: string, skill: string) =>
   `ReWriter: if \`${path}\` is a document for the user to review (a design spec, an implementation plan, a ` +
-  `design document, an article draft), open it in ReWriter before you ask them to read it: ${HOW(skill)}. ` +
-  'If it is anything else (notes, a report of your own, documentation nobody signs off), ignore this.'
+  `design document, an article draft, a report or another page made for them to look at), open it in ReWriter before you ask them to read it: ${HOW(skill)}. ` +
+  'If it is anything else (notes, a report of your own, documentation nobody signs off, part of a program), ignore this.'
 const fromSubagent = (path: string, kind: string, skill: string) =>
   `ReWriter: a subagent wrote \`${path}\`, which looks like ${kind} for the user to review. When you bring it ` +
   `to the user, open it in ReWriter instead of asking them to read it in chat: ${HOW(skill)}. Skip it only ` +
@@ -103,6 +111,7 @@ export const register: Register = on => {
       const inSubagent = e.agentId !== undefined
       // A file that says nothing about itself: only a new, long one, and only Claude's own.
       if (kind === 'unknown' && (inSubagent || ran.result?.type !== 'create' || e.content.length < LONG)) return ran
+      if (kind === 'unknown' && /\.html?$/i.test(path) && !WHOLE_PAGE.test(e.content)) return ran
       if (await hasReview($, path)) return ran
       reminded.add(path)
       const skill = `${$.plugin.name}:rewriter`

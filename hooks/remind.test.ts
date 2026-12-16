@@ -75,6 +75,10 @@ for (const path of [
   '/repo/content/articles/caching/index.md',
   '/repo/drafts/why-queues.md',
   '/repo/docs/rfc-0007-queues.md',
+  '/repo/docs/specs/auth.html',
+  '/repo/q3-report.html',
+  '/repo/reports/churn.html',
+  '/home/me/src/repo/docs/mockups/login.htm', // "src" far above says nothing about it
   'C:\\repo\\docs\\specs\\auth.md',
 ]) {
   test(`${path} is a document for review`, async ($, on) => {
@@ -119,6 +123,18 @@ test('any other long new markdown file gets a conditional note: Claude decides w
   expect(ran.context![0]).toMatch(/^ReWriter: if /)
   expect(ran.context![0]).toContain('comage:rewriter')
   expect(ran.context![0]).toMatch(/ignore this/i)
+})
+
+test('a long new page of HTML gets the conditional note, unless it is a part of a program', async ($, on) => {
+  const w = world(on)
+  await start($)
+  const page = `<!doctype html>\n<html><body>${LONG}</body></html>`
+  expect((await write($, '/repo/out-of-the-way/churn.html', page)).context?.[0]).toMatch(/^ReWriter: if /)
+  w.runs.length = 0
+  expect((await write($, '/repo/src/index.html', page)).context).toBeUndefined()
+  expect((await write($, '/repo/templates/mail/report.html', page)).context).toBeUndefined()
+  expect((await write($, '/repo/misc/row.html', `<tr>${LONG}</tr>`)).context).toBeUndefined() // a fragment
+  expect(w.runs).toEqual([])
 })
 
 test('a short markdown file, or one rewritten in place, with nothing in its path to say what it is: silence', async ($, on) => {

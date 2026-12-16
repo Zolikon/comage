@@ -217,3 +217,44 @@ test('the general-comment send: honest copy, one comment per send, and help that
   assert.doesNotMatch(html, /off while there is nothing to send/);
   assert.match(html, /asks for a general comment/);
 });
+
+// ---- a page of HTML under review (ui/htmlview.js here, ui/frame.js in the page) ----
+
+const sandboxWords = (s) => s.split(/\s+/).filter((w) => w.startsWith('allow-')).sort();
+
+test('a page of HTML is framed as a stranger: the frame and the response give it the same, and never ReWriter\'s origin', () => {
+  const view = readFileSync(join(UI, 'htmlview.js'), 'utf8');
+  const server = readFileSync(join(UI, '..', 'lib', 'server.mjs'), 'utf8');
+  const here = sandboxWords(/const SANDBOX = '([^']+)'/.exec(view)[1]);
+  assert.deepEqual(here, sandboxWords(/const SANDBOX = '([^']+)'/.exec(server)[1]));
+  assert.ok(here.includes('allow-scripts'));
+  for (const no of ['allow-same-origin', 'allow-top-navigation', 'allow-modals', 'allow-forms']) assert.ok(!here.includes(no), no);
+  assert.match(readFileSync(join(UI, 'index.html'), 'utf8'), /<div id="frame"><\/div>/);
+});
+
+test('the script in the page leaves its document alone, and takes no orders from it', () => {
+  const frame = readFileSync(join(UI, 'frame.js'), 'utf8');
+  assert.match(frame, /CSS\?\.highlights/); // marks are painted, not wrapped around the text
+  assert.doesNotMatch(frame, /\.(append|appendChild|prepend|insertBefore|insertAdjacent\w+|replaceWith|innerHTML|className|classList)\b/);
+  assert.deepEqual([...new Set([...frame.matchAll(/setAttribute\('([^']+)'/g)].map((x) => x[1]))], ['data-rw-mark']);
+  // The line to ReWriter is a port of our own, and what a script of the page made up is not passed on.
+  assert.match(frame, /new MessageChannel\(\)/);
+  assert.match(frame, /e\.isTrusted/);
+  for (const type of ['mousedown', 'mouseup', 'click', 'mouseover', 'keydown']) assert.match(frame, new RegExp(`addEventListener\\('${type}', passed\\(`), type);
+});
+
+test('the page and the CLI leave out the same elements when they read a page\'s text', () => {
+  const frame = readFileSync(join(UI, 'frame.js'), 'utf8');
+  const lib = readFileSync(join(UI, '..', 'lib', 'html.mjs'), 'utf8');
+  const inPage = /const NOT_TEXT = '([^']+)'/.exec(frame)[1].split(', ').sort();
+  assert.deepEqual(inPage, /<\((script\|[a-z|]+)\)/.exec(lib)[1].split('|').sort());
+});
+
+test('a page of HTML gets every way of commenting a markdown document has', () => {
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  for (const said of ['text', 'layout', 'hover', 'leave', 'selection', 'click', 'down', 'key', 'hidden']) assert.match(app, new RegExp(`^  ${said}[(:]`, 'm'), said);
+  assert.match(fnBody(app, 'selectionAnchor'), /isHtml\(\)/);
+  assert.match(fnBody(app, 'renderBubbles'), /isHtml\(\)/);
+  // ReWriter's keys pressed in the page go through the one place that handles keys.
+  assert.match(app, /dispatchEvent\(new KeyboardEvent\('keydown'/);
+});

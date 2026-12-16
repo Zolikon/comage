@@ -10,6 +10,8 @@ describing where they are, and hoping the fix landed in the right place. ReWrite
 
 - **Comment where the problem is.** Select any passage in the browser and leave a note. No quoting, no
   "third paragraph of section 2".
+- **Markdown and HTML.** A spec in markdown, or a generated report, mockup or presentation in HTML: the same
+  rounds, comments and reviewers for both. See [HTML documents](#html-documents).
 - **An answer on every comment.** Send your comments to Claude and it fixes the document, replies in each
   thread and hands back the new version. Round after round, until it is right.
 - **A review panel on demand.** Architect, Scope Skeptic, Test Engineer, or any role you can describe. Each reviewer is a subagent of its own, on the model you pick, and they all run in parallel. See [Reviewers](reviewers.md).
@@ -34,6 +36,7 @@ describing where they are, and hoping the fix landed in the right place. ReWrite
 
 - [Flow](#flow)
 - [Review rounds](#review-rounds)
+- [HTML documents](#html-documents)
 - [Several sessions at once](#several-sessions-at-once)
 
 ## Flow
@@ -64,8 +67,8 @@ flowchart TD
 /comage:rewriter docs/specs/auth.md
 ```
 
-You rarely need to type that. Claude opens ReWriter on its own after it writes a spec, plan or article
-draft for you, or when you ask for a review ("review docs/specs/auth.md", "review it with a DBA and a
+You rarely need to type that. Claude opens ReWriter on its own after it writes a spec, plan, article
+draft or report for you, or when you ask for a review ("review docs/specs/auth.md", "review it with a DBA and a
 security reviewer").
 
 Each round ends with one of three buttons. The header highlights the one that is the next step, and a
@@ -129,6 +132,31 @@ the document's own folder when it is in none. The folder ignores itself in git, 
 to a `.gitignore`. It holds reviews in progress only: an approved review is removed, and when nothing is
 under review the folder is gone. Reviews from versions before 1.4.0, which kept their state beside each
 document, move to the project root the first time they are used.
+
+## HTML documents
+
+```
+/comage:rewriter reports/q3.html
+```
+
+A page of HTML is reviewed the way a markdown document is: select text or press the `+` beside a block to
+comment, the same cards, bubbles, filters, keys, AI review and rounds. What is different is how it is shown.
+
+- **It looks as it does in a browser tab.** The page is shown in a frame of its own, with its styles, fonts,
+  images and scripts, so charts are drawn and tabs switch. Its styles do not touch ReWriter's and ReWriter's
+  do not touch the page. Highlights are painted over the text; nothing is added to what the page is made of.
+- **Charts, images and form fields can be commented on.** They have no text to select: use the `+` that
+  appears when the mouse is over one.
+- **Files beside the page work**, also ones elsewhere in the project (`../shared/style.css`). Hidden files
+  are not served. An earlier round shows the page as it was, with those other files as they are now; a page
+  that has everything in itself is shown exactly as it was.
+- **Its scripts cannot act on the review.** The frame is sandboxed: the page runs, but it cannot reach
+  ReWriter, read its data or press its buttons. What it keeps in `localStorage` is forgotten on a reload, it
+  opens no native dialogs, and its forms are not sent. It can use the network as any page can.
+- A comment on text that is out of sight, in a closed tab of the page say, keeps its card. Choosing it says
+  that the passage is not shown right now.
+
+A folder means its `index.md`, or its `index.html` when it has no `index.md`.
 
 ## Several sessions at once
 

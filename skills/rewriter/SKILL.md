@@ -1,11 +1,11 @@
 ---
 name: rewriter
-description: Use whenever a markdown document needs the user's review - right after you write or substantially rewrite a design spec, implementation plan, design doc or article draft for the user (open it in ReWriter straight away instead of asking them to read the file), when the user asks to review a markdown document, asks for AI or role-based reviewers on one ("review it with a DBA and a security reviewer", "run the default panel"), says they submitted or finished a ReWriter round, or types /rewriter (e.g. "/rewriter docs/specs/auth.md", "/rewriter next"). Not for READMEs, notes, changelogs or small edits. Opens a local browser UI for PR-style review rounds where the author comments and decides, Claude fixes, and reviewer subagents post their findings.
+description: Use whenever a markdown or HTML document needs the user's review - right after you write or substantially rewrite a design spec, implementation plan, design doc, article draft, or an HTML report, mockup or presentation for the user (open it in ReWriter straight away instead of asking them to read the file), when the user asks to review a markdown or HTML document, asks for AI or role-based reviewers on one ("review it with a DBA and a security reviewer", "run the default panel"), says they submitted or finished a ReWriter round, or types /rewriter (e.g. "/rewriter docs/specs/auth.md", "/rewriter next"). Not for READMEs, notes, changelogs, HTML that is an app's source, or small edits. Opens a local browser UI for PR-style review rounds where the author comments and decides, Claude fixes, and reviewer subagents post their findings.
 ---
 
 # ReWriter
 
-Local PR-style review loop for one markdown document. The author reads it in a browser UI, comments,
+Local PR-style review loop for one document, markdown or HTML. The author reads it in a browser UI, comments,
 and decides on reviewer comments. Every round ends in one of three ways, and the author picks which:
 **Send to Claude** (you act on the author's comments and decisions), **AI review** (reviewers run as
 subagents and post findings; nothing is fixed in that round) or **Approve document** (the document is final as it
@@ -24,11 +24,13 @@ rewriter help     # the plugin puts `rewriter` on the Bash tool's PATH; needs No
 Every command below is run as `rewriter <command> <doc> …`. If the shell reports `rewriter: command not
 found`, run `node "${CLAUDE_PLUGIN_ROOT}/rewriter.mjs" <command> <doc> …` instead.
 
-`<doc>` is a path to a markdown file, or a directory (meaning its `index.md`).
+`<doc>` is a path to a markdown or HTML file, or a directory (meaning its `index.md`, or its `index.html`
+when it has no `index.md`). Everything below is the same for both kinds; what is particular to a page of
+HTML is under "HTML documents".
 
 | Command | What it does |
 |---|---|
-| `init <doc> --type T` | start a review: round 1, `preparing`. `T` = `article`, `spec`, `plan`, or any word |
+| `init <doc> --type T` | start a review: round 1, `preparing`. `T` = `article`, `spec`, `plan`, or any word (`report`, `mockup`) |
 | `add <doc> --file -` | post comments, a JSON array on stdin (or one inline: `--severity --body [--quote] [--reviewer]… [--suggestion]`) |
 | `reply <doc> --file -` | answer comments, a JSON array on stdin (or one inline: `reply <doc> <id> --kind K --body B [--quote Q]`) |
 | `pending <doc>` | JSON: what the author asked for (`request`, with its `mode`), what needs you (`needsAction`), what waits (`held`) |
@@ -291,6 +293,37 @@ Replies go to `reply <doc> --file -` the same way: an array on stdin, also all-o
 `kind`: `fixed` | `accepted` | `challenge` | `reply`. `quote` (+ optional `prefix`) re-anchors the comment on
 the new text after an edit.
 
+## HTML documents
+
+The author sees the page itself, in a sandboxed frame: its styles, images and scripts work, and ReWriter's
+own look neither changes it nor is changed by it. Rounds, comments, decisions and reviewers are as for markdown.
+
+- **quote** is text the page shows. One copied from the source works too: tags are stripped and entities
+  decoded. Text that only a script puts on the page is found when it stands in the source as it is shown.
+- **A comment on something without text** (a chart, an image, a form field) has an element as its anchor
+  instead of a `quote`. `key` is a CSS selector, or for an `img` or `video` its `src`:
+
+  ```json
+  { "severity": "MINOR", "reviewers": ["Data Analyst"], "body": "No unit on the y axis.",
+    "anchor": { "kind": "element", "tag": "canvas", "key": "#revenue-chart" } }
+  ```
+
+  The author's comments arrive the same way: `key` says which element in the source is meant, and `quote` is
+  its label, or the heading it is under.
+- **suggestion** is replacement text as it is read, not markup. Put it into the source with the markup kept.
+- **Acting on comments:** edit the HTML file, and the stylesheets, scripts or data it uses when the fix is
+  there. If the page is generated by a program in the project, fix what generates it and generate it again,
+  or the fix is gone next time. `publish` reloads the page in the browser with all of its files.
+- **Writing such a page:** prefer a self-contained file. A round's snapshot holds the HTML file only, so an
+  earlier round is shown with today's version of the files beside it. Files anywhere in the project can be
+  used by relative path; hidden ones are not served. The sandbox forgets `localStorage` on a reload, shows no native
+  dialogs and sends no forms.
+- **Reviewers:** in `{{context}}`, say that the document is a page of HTML, what it is for and who reads it,
+  and: "Quote text as the page shows it, without tags. For a chart, an image or a form field, leave `quote`
+  out and start `body` with its CSS selector in backticks." Turn such a finding into an element anchor when
+  you post it. Reviewers read the source and do not see the page drawn: a finding about how it looks is
+  theirs to infer, so post it as they put it and no stronger.
+
 ## Reviewers
 
 `rewriter reviewers <doc>` lists every reviewer there is, each with its `source`. They come from four
@@ -357,7 +390,8 @@ Highlights and margin bubbles are coloured by severity (author comments are purp
 the comment. The sidebar has filters (severity, reviewer, status; resolved comments are hidden by default).
 The severity pills there are the only ones: each shows how many comments of its kind are unresolved, and
 clicking it filters the list to that kind.
-To comment, select text, or use the `+` beside a block, or "General comment". Every comment form has a
+To comment, select text, or use the `+` beside a block (in a page of HTML also beside a chart, an image or a
+form field), or "General comment". Every comment form has a
 `⤢` button that opens it into a large editor for a longer text; `Esc` or `⤡` there goes back to the small
 form with the text kept. Unsent text is never dropped silently: **Cancel** and `Esc` ask first, and the
 header buttons do nothing but say "Save or cancel your comment first" while a form holds some.

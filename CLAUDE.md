@@ -8,7 +8,7 @@
 ## Versioning
 
 - Every change bumps the plugin version, in `.claude-plugin/plugin.json` and `package.json` together (and the
-  pinned version in `test/skill.test.mjs`). Semver, counted from 1.0.0:
+  pinned version in `test/skill.test.mjs`). Semver; never reuse or go below a version that was ever on master:
   - **major**: breaks backward compatibility, adds a major feature, or adds a new component
   - **minor**: a small feature
   - **patch**: a bug fix

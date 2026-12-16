@@ -44,9 +44,9 @@ function kindOf(path: string): string | undefined {
   const isPage = /\.html?$/i.test(name)
   if (!(isPage || /\.md$/i.test(name)) || NOT_IN.test(p) || NOT_NAMED.test(name)) return undefined
   const folder = p.slice(0, p.length - name.length)
+  if (isPage && SOURCE.test(folder)) return undefined
   for (const [re, kind] of BY_NAME) if (re.test(name)) return kind
   for (const [re, kind] of BY_FOLDER) if (re.test(folder)) return kind
-  if (isPage && SOURCE.test(folder)) return undefined
   if (isPage && PAGE.test(p)) return 'a page'
 
   return 'unknown'

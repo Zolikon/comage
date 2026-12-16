@@ -19,6 +19,7 @@ const ui = {
 };
 // The document on screen is a page of HTML, shown in a frame (htmlView), and not markup in #doc.
 const isHtml = () => ui.view?.format === 'html';
+const isHtmlDoc = () => /\.html?$/i.test(ui.data?.articleFile || '');
 
 // ---------- helpers ----------
 function h(tag, attrs = {}, ...kids) {
@@ -101,6 +102,8 @@ async function act(fn, okMsg) {
 
 // ---------- loading ----------
 async function snapshot(n) {
+  // Of a page of HTML only its address would be kept, and that is good for as long as the server runs.
+  if (isHtmlDoc()) return api('GET', `/api/round/${n}`);
   if (!ui.snapCache.has(n)) ui.snapCache.set(n, await api('GET', `/api/round/${n}`));
   return ui.snapCache.get(n);
 }
@@ -498,25 +501,33 @@ const htmlView = createHtmlView($('#frame'), {
     if (scrolled) $('#sel-btn').hidden = true;
     if (moved) { placeInHtml(); renderBubbles(); renderSidebarIfNew(); } else shiftBubbles();
     if (!$('#popover').hidden && popAnchorEl) position($('#popover'), popAnchorEl);
-    hidePlus();
+    if (scrolled && plusBtn.matches(':hover')) hidePlus(); // else the page says where its block is now
   },
   hover(block) {
     if (readOnly()) return;
-    ui.hoverBlock = block;
     const at = htmlView.onScreen(block.rect);
     const wrap = wrapEl.getBoundingClientRect();
+    if (at.bottom < wrap.top || at.top > wrap.bottom) { hidePlus(); return; }
+    // The anchor is made now: what the positions are of is the text as it is now.
+    const anchor = block.element ? { kind: 'element', ...block.element } : makeTextAnchor(htmlView.plain, block.span.start, block.span.end);
+    ui.hoverBlock = { anchor, rect: block.rect };
     plusBtn.style.top = `${Math.max(at.top - wrap.top, 2)}px`;
-    plusBtn.style.left = `${Math.max(at.left - wrap.left - 30, 2)}px`;
+    // Left of the block, as beside markdown. A page may leave no room there: then right of it, or at its right
+    // end, and never over its first words or a button, where it would take the clicks meant for them.
+    const room = $('#frame').offsetWidth;
+    const [left, right] = [at.left - wrap.left, at.right - wrap.left];
+    plusBtn.style.left = `${left >= 30 ? left - 30 : Math.min(right + 6, room - 28)}px`;
     plusBtn.style.opacity = 1;
     plusBtn.style.pointerEvents = '';
   },
   // Also said when the mouse goes from the page onto the "+" itself, which lies over it.
   leave() { setTimeout(() => { if (!plusBtn.matches(':hover')) hidePlus(); }, 60); },
-  selection(sel) {
-    ui.htmlSel = sel;
+  selection(sel, done) {
+    ui.htmlSel = sel && { anchor: makeTextAnchor(htmlView.plain, sel.start, sel.end), rect: sel.rect };
     const btn = $('#sel-btn');
     ui.selAnchor = readOnly() ? null : selectionAnchor();
     if (!ui.selAnchor) { btn.hidden = true; return; }
+    if (!done) return;
     ui.lastRect = selectionRect();
     btn.style.left = `${Math.min(ui.lastRect.right + 4, window.innerWidth - 100)}px`;
     btn.style.top = `${Math.min(ui.lastRect.bottom + 4, window.innerHeight - 40)}px`;
@@ -530,8 +541,10 @@ const htmlView = createHtmlView($('#frame'), {
     openPopover(known, liveRect(() => htmlView.onScreen(htmlView.places.get(known[0])?.rect || rect)));
   },
   down({ onMark }) { if (!onMark) pressedOutside(); },
-  // As if it had been pressed here, where all of ReWriter's keys are handled.
-  key: ({ key, repeat }) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true })),
+  gone() { toast('This page went somewhere else as it loaded, so ReWriter cannot show comments on it. Ask Claude to take the redirect out of it.', true); },
+  // As if it had been pressed here, where all of ReWriter's keys are handled. Only right after the author has
+  // pressed or clicked something, which the browser knows for itself.
+  key: ({ key, repeat }) => (key === 'Escape' || navigator.userActivation?.isActive !== false) && document.body.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true })),
   hidden() { toast('This passage is in a part of the page that is not shown right now, such as a closed tab or menu. Open it to see the passage.', true); },
 });
 // Over the page an unseen "+" would still take the clicks meant for what is under it.
@@ -1115,7 +1128,7 @@ function anchorFor(quoteRaw, est) {
   return best < 0 ? null : makeTextAnchor(ui.plain, best, best + quote.length);
 }
 function selectionAnchor() {
-  if (isHtml()) return ui.htmlSel && ui.plain ? makeTextAnchor(ui.plain, ui.htmlSel.start, ui.htmlSel.end) : null;
+  if (isHtml()) return ui.htmlSel?.anchor || null;
   const s = window.getSelection();
   if (!s || s.isCollapsed || !s.rangeCount) return null;
   const r = s.getRangeAt(0);
@@ -1150,7 +1163,7 @@ plusBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   const b = ui.hoverBlock;
   if (!b) return;
-  if (isHtml()) newComment(b.element ? { kind: 'element', ...b.element } : makeTextAnchor(ui.plain, b.span.start, b.span.end), htmlView.onScreen(b.rect));
+  if (isHtml()) newComment(b.anchor, htmlView.onScreen(b.rect));
   else newComment(blockAnchor(b), b.getBoundingClientRect());
 });
 $('#bubbles').after(plusBtn);

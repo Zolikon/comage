@@ -228,7 +228,7 @@ test('a page of HTML is framed as a stranger: the frame and the response give it
   const here = sandboxWords(/const SANDBOX = '([^']+)'/.exec(view)[1]);
   assert.deepEqual(here, sandboxWords(/const SANDBOX = '([^']+)'/.exec(server)[1]));
   assert.ok(here.includes('allow-scripts'));
-  for (const no of ['allow-same-origin', 'allow-top-navigation', 'allow-modals', 'allow-forms']) assert.ok(!here.includes(no), no);
+  for (const no of ['allow-same-origin', 'allow-top-navigation', 'allow-modals']) assert.ok(!here.includes(no), no);
   assert.match(readFileSync(join(UI, 'index.html'), 'utf8'), /<div id="frame"><\/div>/);
 });
 
@@ -240,6 +240,10 @@ test('the script in the page leaves its document alone, and takes no orders from
   // The line to ReWriter is a port of our own, and what a script of the page made up is not passed on.
   assert.match(frame, /new MessageChannel\(\)/);
   assert.match(frame, /e\.isTrusted/);
+  // What is built in can be replaced by the page, and an event leads to the port it came by.
+  assert.match(frame, /port\.onmessage = \(e\) => \{\s*const data = dataOf\(e\);\s*later\(\(\) => obey\(data\), 0\);\s*\};/);
+  assert.match(frame, /const key = keyOfEvent\(e\)/);
+  assert.doesNotMatch(frame, /e\.key\b/);
   for (const type of ['mousedown', 'mouseup', 'click', 'mouseover', 'keydown']) assert.match(frame, new RegExp(`addEventListener\\('${type}', passed\\(`), type);
 });
 
@@ -252,7 +256,7 @@ test('the page and the CLI leave out the same elements when they read a page\'s 
 
 test('a page of HTML gets every way of commenting a markdown document has', () => {
   const app = readFileSync(join(UI, 'app.js'), 'utf8');
-  for (const said of ['text', 'layout', 'hover', 'leave', 'selection', 'click', 'down', 'key', 'hidden']) assert.match(app, new RegExp(`^  ${said}[(:]`, 'm'), said);
+  for (const said of ['text', 'layout', 'hover', 'leave', 'selection', 'click', 'down', 'key', 'hidden', 'gone']) assert.match(app, new RegExp(`^  ${said}[(:]`, 'm'), said);
   assert.match(fnBody(app, 'selectionAnchor'), /isHtml\(\)/);
   assert.match(fnBody(app, 'renderBubbles'), /isHtml\(\)/);
   // ReWriter's keys pressed in the page go through the one place that handles keys.

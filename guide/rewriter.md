@@ -148,11 +148,12 @@ comment, the same cards, bubbles, filters, keys, AI review and rounds. What is d
 - **Charts, images and form fields can be commented on.** They have no text to select: use the `+` that
   appears when the mouse is over one.
 - **Files beside the page work**, also ones elsewhere in the project (`../shared/style.css`). Hidden files
-  are not served. An earlier round shows the page as it was, with those other files as they are now; a page
+  are not served. One thing is not drawn: an icon taken out of a separate SVG file (`<use href="icons.svg#x">`);
+  with the symbols in the page itself it is. An earlier round shows the page as it was, with those other files as they are now; a page
   that has everything in itself is shown exactly as it was.
 - **Its scripts cannot act on the review.** The frame is sandboxed: the page runs, but it cannot reach
   ReWriter, read its data or press its buttons. What it keeps in `localStorage` is forgotten on a reload, it
-  opens no native dialogs, and its forms are not sent. It can use the network as any page can.
+  opens no native dialogs, and its forms run their scripts but are not sent anywhere. It can use the network as any page can.
 - A comment on text that is out of sight, in a closed tab of the page say, keeps its card. Choosing it says
   that the passage is not shown right now.
 

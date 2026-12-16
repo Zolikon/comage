@@ -10,7 +10,8 @@
 //
 // The page's scripts are not to be trusted with the review. They cannot reach ReWriter's page (the sandbox),
 // and they cannot speak for the author: we talk over a port that only this closure holds, and events a
-// script made up (isTrusted) are not passed on.
+// script made up (isTrusted) are not passed on. They share this realm, though, and can replace what is built
+// in: whatever touches the port or says which key was pressed goes through functions taken before any of them ran.
 (() => {
   'use strict';
   document.currentScript?.remove();
@@ -46,10 +47,16 @@
 
   if (window.parent === window) return; // in a tab of its own: nobody to talk to
 
+  const { apply } = Reflect;
+  const getter = (proto, name) => { const { get } = Object.getOwnPropertyDescriptor(proto, name); return (o) => apply(get, o, []); };
+  const dataOf = getter(MessageEvent.prototype, 'data');
+  const keyOfEvent = getter(KeyboardEvent.prototype, 'key');
+  const later = window.setTimeout.bind(window);
+
   const { port1: port, port2 } = new MessageChannel();
   const send = port.postMessage.bind(port);
   const post = (type, data) => send({ rw: type, ...data });
-  window.parent.postMessage({ rw: 'hello' }, '*', [port2]);
+  window.parent.postMessage({ rw: 'hello', href: location.href }, '*', [port2]);
 
   // ---------- the page's text ----------
   // The same text the CLI works out from the source (lib/html.mjs), as far as no script has changed it:
@@ -250,6 +257,7 @@
     if (now === said) return;
     said = now;
     post('layout', { version, scroll: { x, y }, items });
+    sayHovered();
   }
   let framed = false;
   function layoutSoon() {
@@ -275,6 +283,8 @@
       // Old positions mean nothing in a new text: ReWriter sends new ones for this version.
       if (changed) { wanted = wanted.filter((w) => w.element); }
       post('text', { version, plain: index.plain, complete });
+      sayHovered();
+      if (changed) saySelection();
     }
     applyMarks(); // the text may be the same and the nodes new
     cost = performance.now() - t0;
@@ -318,8 +328,16 @@
 
   const passed = (fn) => (e) => { if (e.isTrusted) fn(e); };
   window.addEventListener('mousedown', passed((e) => post('down', { onMark: marksAt(e).length > 0 })), true);
-  window.addEventListener('mouseup', passed(() => setTimeout(() => post('selection', { version, selection: selection() }), 0)), true);
-  document.addEventListener('selectionchange', () => { if (document.getSelection()?.isCollapsed) post('selection', { version, selection: null }); });
+  // What is selected is told as it changes, however the author does it; the end of a drag is when the button
+  // to comment on it comes up.
+  const saySelection = (done = false) => post('selection', { version, selection: selection(), done });
+  window.addEventListener('mouseup', passed(() => later(() => saySelection(true), 0)), true);
+  let selecting = false;
+  document.addEventListener('selectionchange', () => {
+    if (selecting) return;
+    selecting = true;
+    later(() => { selecting = false; saySelection(); }, 50);
+  });
   window.addEventListener('click', passed((e) => {
     // A link leads out of the review, to a tab of its own, as in a markdown document; one within the page works.
     const a = e.target.closest?.('a[href], area[href]');
@@ -350,15 +368,24 @@
     while (el && el !== document.body && inline(el)) el = el.parentElement;
     return el && el !== document.body && el !== document.documentElement && hasWords(el) ? el : null;
   }
-  let hovered = null;
+  let hovered = null; // { el, version, span, element }
+  // Says which block it is and where: again whenever the page moved or its text changed under the mouse.
+  function sayHovered() {
+    if (!hovered) return;
+    const { el } = hovered;
+    if (!el.isConnected) { hovered = null; post('leave'); return; }
+    if (hovered.version !== version) {
+      const bare = el.matches(MEDIA) || el.localName === 'svg';
+      Object.assign(hovered, { version, span: bare ? null : spanOfElement(el), element: bare ? { tag: el.localName, key: keyOf(el), quote: labelOf(el) } : null });
+    }
+    if (!hovered.span && !hovered.element) { hovered = null; return; }
+    post('hover', { version, span: hovered.span, element: hovered.element, rect: pageRect(el.getBoundingClientRect()) });
+  }
   window.addEventListener('mouseover', passed((e) => {
     const el = blockAt(e.target);
-    if (!el || el === hovered) return;
-    const bare = el.matches(MEDIA) || el.localName === 'svg';
-    const span = bare ? null : spanOfElement(el);
-    if (!bare && !span) return;
-    hovered = el;
-    post('hover', { version, span, element: bare ? { tag: el.localName, key: keyOf(el), quote: labelOf(el) } : null, rect: pageRect(el.getBoundingClientRect()) });
+    if (!el || el === hovered?.el) return;
+    hovered = { el, version: null };
+    sayHovered();
   }), true);
   document.addEventListener('mouseleave', () => { hovered = null; post('leave'); });
   let moved = null;
@@ -372,7 +399,9 @@
   window.addEventListener('keydown', passed((e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     if (e.target.isContentEditable || e.target.closest?.('input, textarea, select')) return;
-    if (e.key === 'Escape' || /^[a-z?]$/.test(e.key)) post('key', { key: e.key, repeat: e.repeat });
+    const key = keyOfEvent(e);
+    if (key === 'c') saySelection(); // it is about what is selected now
+    if (key === 'Escape' || /^[a-z?]$/.test(key)) post('key', { key, repeat: e.repeat });
   }));
 
   // ---------- what ReWriter asks for ----------
@@ -402,7 +431,13 @@
     setTimeout(() => { if (flashing === id) { flashing = null; applyMarks(); } }, 900);
   }
 
-  port.onmessage = ({ data }) => {
+  // While an event is being handled, any function of the page's that gets called can look it up (window.event),
+  // and this one would lead to the port: so it is over before anything is done about what it said.
+  port.onmessage = (e) => {
+    const data = dataOf(e);
+    later(() => obey(data), 0);
+  };
+  function obey(data) {
     if (data.rw === 'marks') {
       // Positions in a text that is no longer the page's: new ones are on their way.
       if (data.version !== version) return;
@@ -424,7 +459,6 @@
         window.addEventListener('load', () => { if (Math.abs(window.scrollY - y) < 2) back(); }, { once: true });
       }
     } else if (data.rw === 'there?') post('here');
-    else if (data.rw === 'unselect') document.getSelection()?.removeAllRanges();
-  };
+  }
   refreshSoon();
 })();

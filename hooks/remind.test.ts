@@ -133,6 +133,9 @@ test('a long new page of HTML gets the conditional note, unless it is a part of 
   w.runs.length = 0
   expect((await write($, '/repo/src/index.html', page)).context).toBeUndefined()
   expect((await write($, '/repo/templates/mail/report.html', page)).context).toBeUndefined()
+  for (const path of ['/repo/templates/article.html', '/repo/src/pages/plan.html', '/repo/src/app/plans/list.html', '/repo/public/design.html']) {
+    expect((await write($, path, page)).context).toBeUndefined() // whatever it is called
+  }
   expect((await write($, '/repo/misc/row.html', `<tr>${LONG}</tr>`)).context).toBeUndefined() // a fragment
   expect(w.runs).toEqual([])
 })

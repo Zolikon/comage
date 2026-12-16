@@ -299,7 +299,7 @@ The author sees the page itself, in a sandboxed frame: its styles, images and sc
 own look neither changes it nor is changed by it. Rounds, comments, decisions and reviewers are as for markdown.
 
 - **quote** is text the page shows. One copied from the source works too: tags are stripped and entities
-  decoded. Text that only a script puts on the page is found when it stands in the source as it is shown.
+  decoded. Text that only a script puts on the page is found when it stands in a script of the page as it is shown.
 - **A comment on something without text** (a chart, an image, a form field) has an element as its anchor
   instead of a `quote`. `key` is a CSS selector, or for an `img` or `video` its `src`:
 
@@ -317,7 +317,8 @@ own look neither changes it nor is changed by it. Rounds, comments, decisions an
 - **Writing such a page:** prefer a self-contained file. A round's snapshot holds the HTML file only, so an
   earlier round is shown with today's version of the files beside it. Files anywhere in the project can be
   used by relative path; hidden ones are not served. The sandbox forgets `localStorage` on a reload, shows no native
-  dialogs and sends no forms.
+  dialogs, sends no forms (their scripts run), and does not draw `<use>` of a symbol in another SVG file: put
+  the symbols in the page. A page that redirects to another page cannot be reviewed.
 - **Reviewers:** in `{{context}}`, say that the document is a page of HTML, what it is for and who reads it,
   and: "Quote text as the page shows it, without tags. For a chart, an image or a form field, leave `quote`
   out and start `body` with its CSS selector in backticks." Turn such a finding into an element anchor when
